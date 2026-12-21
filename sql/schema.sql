@@ -41,6 +41,8 @@ create table if not exists pr_chevaux (
   prairie_id  uuid references pr_prairies(id) on delete set null,
   race        text, robe text, sexe text, naissance text,
   arrivee     date,      -- arrivée à l'écurie
+  horseid     text check (horseid in ('ok','non')),  -- HorseID : en ordre / pas en ordre (vide = pas indiqué)
+  horseid_le  date,      -- HorseID vérifié le
   hors_foin   boolean not null default false,  -- ne compte pas dans le calcul du foin (ex. : shetland)
   puce        text, passeport text,
   contacts    text,      -- véto, maréchal, dentiste, ostéo…
@@ -137,6 +139,16 @@ create table if not exists pr_sejours (
   cree_le    timestamptz not null default now()
 );
 
+-- notes libres dans le carnet d'un cheval (prise de sang, résultats d'examen…)
+create table if not exists pr_notes_chevaux (
+  id         uuid primary key default gen_random_uuid(),
+  cheval_id  uuid not null references pr_chevaux(id) on delete cascade,
+  date       date not null,
+  texte      text not null,
+  auteur_id  uuid,
+  cree_le    timestamptz not null default now()
+);
+
 -- absences d'un cheval (stage, clinique…) : jours complets, le cheval n'est dans aucune prairie
 create table if not exists pr_absences_chevaux (
   id         uuid primary key default gen_random_uuid(),
@@ -209,7 +221,7 @@ create table if not exists pr_historique (
 -- Aucune policy : la clé anon ne lit ni n'écrit rien directement.
 do $$ declare t text; begin
   foreach t in array array['pr_config','pr_personnes','pr_prairies','pr_chevaux','pr_chevaux_personnes',
-    'pr_types_soin','pr_soins','pr_rdv','pr_parcelles','pr_parcelles_etats','pr_prairies_journal','pr_foin','pr_sejours','pr_absences_chevaux','pr_paniers',
+    'pr_types_soin','pr_soins','pr_rdv','pr_parcelles','pr_parcelles_etats','pr_prairies_journal','pr_foin','pr_sejours','pr_absences_chevaux','pr_notes_chevaux','pr_paniers',
     'pr_absences','pr_infos','pr_pros','pr_historique'] loop
     execute format('alter table %I enable row level security', t);
     execute format('revoke all on %I from anon, authenticated', t);
@@ -251,6 +263,7 @@ begin
     'foin',      (select coalesce(jsonb_agg(to_jsonb(t) order by t.date desc), '[]') from pr_foin t),
     'sejours',   (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from pr_sejours t),
     'absences_chevaux', (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from pr_absences_chevaux t),
+    'notes_chevaux', (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from pr_notes_chevaux t),
     'paniers',   (select coalesce(jsonb_agg(to_jsonb(t) order by t.debut desc), '[]') from pr_paniers t),
     'pros',      (select coalesce(jsonb_agg(to_jsonb(t) order by t.categorie, t.nom), '[]') from pr_pros t),
     'infos',     (select coalesce(jsonb_agg(to_jsonb(t) order by t.cree_le desc), '[]')
@@ -264,7 +277,7 @@ create or replace function pr_table_permise(p_table text) returns void
 language plpgsql as $$
 begin
   if p_table not in ('pr_personnes','pr_prairies','pr_chevaux','pr_chevaux_personnes','pr_types_soin',
-                     'pr_soins','pr_rdv','pr_parcelles','pr_parcelles_etats','pr_prairies_journal','pr_foin','pr_sejours','pr_absences_chevaux','pr_paniers','pr_absences',
+                     'pr_soins','pr_rdv','pr_parcelles','pr_parcelles_etats','pr_prairies_journal','pr_foin','pr_sejours','pr_absences_chevaux','pr_notes_chevaux','pr_paniers','pr_absences',
                      'pr_infos','pr_pros') then
     raise exception 'Table non autorisée : %', p_table;
   end if;

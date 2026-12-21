@@ -250,7 +250,7 @@ function vueChevaux() {
         const st = pireStatut(c);
         return `<button class="cheval ${estAMoi(c) ? 'a-moi' : ''}" data-cheval="${c.id}">
           <span class="point s-${st}" title="${STATUTS[st]}"></span>
-          <strong>${h(c.nom)}</strong>${panierActuel(c.id) ? ' <span title="Panier">🧺</span>' : ''}
+          <strong>${h(c.nom)}</strong>${panierActuel(c.id) ? ' <span title="Panier">🧺</span>' : ''}${c.horseid === 'non' ? ' <span title="HorseID pas en ordre">⚠️</span>' : ''}
           <span class="gris">${proprios(c.id).map((p) => h(p.prenom)).join(', ')}</span></button>`;
       }).join('') + '</div></section>';
   });
@@ -281,6 +281,7 @@ function vueFiche() {
   const journal = [
     ...E().soins.filter((s) => s.cheval_id === c.id).map((s) => ({ ...s, genre: 'soin' })),
     ...rdvEnAttente().filter((r) => r.cheval_id === c.id).map((r) => ({ ...r, estRappel: r.genre === 'rappel', genre: 'rdv' })),
+    ...(E().notes_chevaux || []).filter((n) => n.cheval_id === c.id).map((n) => ({ ...n, genre: 'note' })),
   ].sort((a, b) => b.date.localeCompare(a.date));
   const nomType = (id) => { const t = E().types.find((x) => x.id === id); return t ? t.nom : '?'; };
   const pan = panierActuel(c.id);
@@ -291,10 +292,12 @@ function vueFiche() {
     <h2 class="nom-cheval">${h(c.nom)} ${pan ? '<span class="etiquette s-rdv">🧺 Panier</span>' : ''}</h2>
     <p class="gris">${pr ? h(pr.nom) + texteSejour(c) : 'Sans prairie'} · ${proprios(c.id).map((p) => h(p.prenom)).join(', ') || 'pas de proprio'}</p>
     ${pan ? `<p>🧺 Panier depuis le ${Dates.court(pan.debut)}${pan.fin ? `, à enlever le ${Dates.court(pan.fin)}` : ''}</p>` : ''}
+    ${texteHorseid(c)}
     ${foinCheval(c)}
     ${modif ? `<div class="boutons">
       <button class="btn" data-action="soin" data-id="${c.id}">+ Soin fait</button>
       <button class="btn" data-action="rdv" data-id="${c.id}">+ Rendez-vous</button>
+      <button class="btn secondaire" data-action="note-cheval" data-cheval-id="${c.id}">📝 Note</button>
       <button class="btn secondaire" data-action="panier" data-id="${c.id}">🧺 Panier</button>
       <button class="btn secondaire" data-action="modifier-cheval" data-id="${c.id}">✏️ Fiche</button>
     </div>` : '<p class="gris petit">Lecture seule : seules ses proprios et la gérante peuvent modifier cette fiche.</p>'}
@@ -310,10 +313,10 @@ function vueFiche() {
   <section class="carte"><h2>Carnet</h2>
     ${journal.length ? journal.map((j) => `<div class="journal ${j.genre}">
       <span class="date">${Dates.court(j.date)}</span>
-      <span><strong>${j.genre === 'rdv' ? (j.estRappel ? '⏰ Rappel ' : '📅 RDV ') : ''}${h(nomType(j.type_id))}</strong>${j.intervenant ? ' · ' + h(j.intervenant) : ''}${j.remarque ? `<br><span class="gris">${h(j.remarque)}</span>` : ''}</span>
+      ${j.genre === 'note' ? `<span>📝 <span class="note-texte">${h(j.texte).replace(/\n/g, '<br>')}</span></span>` : `<span><strong>${j.genre === 'rdv' ? (j.estRappel ? '⏰ Rappel ' : '📅 RDV ') : ''}${h(nomType(j.type_id))}</strong>${j.intervenant ? ' · ' + h(j.intervenant) : ''}${j.remarque ? `<br><span class="gris">${h(j.remarque)}</span>` : ''}</span>`}
       ${j.genre === 'rdv' && !j.estRappel && j.date <= auj ? `<button class="btn petit-btn" data-action="confirmer" data-id="${j.id}">✓ Fait</button>` : ''}
       ${modif ? `<button class="lien-x" data-action="modifier-${j.genre}" data-id="${j.id}" title="Modifier ou supprimer">✏️</button>` : ''}
-    </div>`).join('') : '<p class="vide">Aucun soin encodé.</p>'}
+    </div>`).join('') : '<p class="vide">Rien dans le carnet.</p>'}
   </section>
   <section class="carte"><div class="titre-ligne"><h2>Panier</h2>${modif ? `<button class="lien" data-action="panier" data-id="${c.id}">${pan && !pan.fin ? 'Enlever le panier' : 'Mettre le panier'}</button>` : ''}</div>
     ${periodes.length ? periodes.map((p) => `<div class="journal"><span>🧺 du <strong>${Dates.court(p.debut)}</strong> ${p.fin ? `au <strong>${Dates.court(p.fin)}</strong> <span class="gris">(${Dates.ecart(p.debut, p.fin) + 1} jours)</span>` : '<span class="gris">… encore mis</span>'}
@@ -640,6 +643,13 @@ function texteFoin(f) {
     Number(f.ballots) ? pl(f.ballots, 'petit ballot', 'petits ballots') : '',
   ].filter(Boolean).join(', ') || 'rien';
 }
+// HorseID (base belge d'identification des équidés) : en ordre / pas en ordre / pas indiqué
+function texteHorseid(c) {
+  const le = c.horseid_le ? ` <span class="gris petit">(vérifié le ${Dates.court(c.horseid_le)})</span>` : '';
+  if (c.horseid === 'ok') return `<p>🪪 HorseID : <span class="etiquette s-ok">En ordre</span>${le}</p>`;
+  if (c.horseid === 'non') return `<p>🪪 HorseID : <span class="etiquette s-retard">Pas en ordre</span>${le}</p>`;
+  return '<p class="gris">🪪 HorseID : pas encore indiqué</p>';
+}
 function foinCheval(c) {
   const pr = c.prairie_id && prairie(c.prairie_id);
   if (!pr || !pr.foin) return '';
@@ -748,6 +758,23 @@ function vueFoin() {
     ${avecMoyenne.length > 1 ? `<div class="journal"><strong>Ensemble</strong><span class="droite"><strong>≈ ${kgJ(totalJour)}/jour</strong><br><span class="gris petit">≈ ${kg(totalJour * 30)} par mois</span></span></div>` : ''}
   </section>` : '';
   return resume + consos.map(({ p }) => `<section class="carte"><h2>${h(p.nom)}</h2>${carteFoin(p)}</section>`).join('');
+}
+
+// Note libre dans le carnet d'un cheval (prise de sang, résultats d'examen, observation…)
+function formNoteCheval(chevalId, id) {
+  const c = E().chevaux.find((x) => x.id === chevalId);
+  const n = id ? E().notes_chevaux.find((x) => x.id === id) : { date: Dates.aujourdhui() };
+  ouvrirModal(`Note pour ${c.nom}`, `
+    ${champDate('date', 'Date', n.date, true)}
+    <label>Note<textarea name="texte" rows="6" placeholder="Ex. : prise de sang, résultats : …">${h(n.texte || '')}</textarea></label>
+    <p class="gris petit">Visible par toutes, comme le reste de la fiche.</p>`,
+  async (fd) => {
+    const texte = (fd.get('texte') || '').trim();
+    if (!texte) { alert('Écris la note.'); return false; }
+    const ligne = { cheval_id: chevalId, date: fd.get('date'), texte, auteur_id: S.moi };
+    if (id) ligne.id = id;
+    await ecrire('pr_notes_chevaux', ligne, `a ${id ? 'modifié une' : 'ajouté une'} note pour ${c.nom} (${Dates.court(ligne.date)}) : ${texte.slice(0, 60)}${texte.length > 60 ? '…' : ''}`);
+  }, id ? { supprimer: () => effacer('pr_notes_chevaux', id, `a supprimé une note de ${c.nom}`), confirmation: 'Supprimer cette note ?' } : {});
 }
 
 // Absence d'un cheval (stage, clinique…) : jours COMPLETS d'absence (départ à midi et retour l'après-midi = jours entre les deux)
@@ -888,6 +915,8 @@ function formCheval(chevalId) {
     ${champTexte('sexe', 'Sexe', c.sexe, 'Hongre, jument…')}${champTexte('naissance', 'Naissance', c.naissance, 'Année ou date')}
     ${champTexte('puce', 'N° de puce', c.puce)}${champTexte('passeport', 'Passeport', c.passeport)}</div>
     ${champDate('arrivee', 'Arrivée à l\'écurie', c.arrivee)}
+    <label>HorseID<select name="horseid">${[['', 'Pas encore indiqué'], ['ok', 'En ordre'], ['non', 'Pas en ordre']].map(([v, lib]) => `<option value="${v}" ${(c.horseid || '') === v ? 'selected' : ''}>${lib}</option>`).join('')}</select></label>
+    ${champDate('horseid_le', 'HorseID vérifié le', c.horseid_le)}
     ${peutGerer() ? `<label class="coche"><input type="checkbox" name="hors_foin" ${c.hors_foin ? 'checked' : ''}> Ne compte pas dans le calcul du foin <span class="gris">(ex. : shetland qui mange à peine au râtelier ; choix de la gérante)</span></label>` : ''}
     ${champZone('sante', 'Santé', c.sante, 'Allergies, traitements en cours, antécédents…')}
     ${champZone('ration', 'Ration et compléments', c.ration, 'Ex. : CMV 60 g/jour…')}
@@ -896,13 +925,16 @@ function formCheval(chevalId) {
   async (fd) => {
     const nom = (fd.get('nom') || '').trim();
     if (!nom) { alert('Il faut un nom.'); return false; }
-    const ligne = { nom, prairie_id: fd.get('prairie_id') || null, arrivee: fd.get('arrivee') || null };
+    const ligne = { nom, prairie_id: fd.get('prairie_id') || null, arrivee: fd.get('arrivee') || null,
+      horseid: fd.get('horseid') || null, horseid_le: fd.get('horseid_le') || null };
     if (peutGerer()) ligne.hors_foin = fd.get('hors_foin') === 'on'; // la proprio ne voit pas la case : on garde la valeur
     ['race', 'robe', 'sexe', 'naissance', 'puce', 'passeport', 'sante', 'ration', 'contacts', 'remarques'].forEach((k) => { ligne[k] = fd.get(k); });
     if (chevalId) ligne.id = chevalId;
     const ancienne = chevalId ? prairie(c.prairie_id) : null;
     const nouvelle = prairie(ligne.prairie_id);
     let action = chevalId ? `a modifié la fiche de ${nom}` : `a ajouté le cheval ${nom}`;
+    const HID = { ok: 'en ordre', non: 'pas en ordre' };
+    if (chevalId && (c.horseid || null) !== ligne.horseid) action += ` (HorseID : ${HID[ligne.horseid] || 'pas indiqué'})`;
     if (chevalId && c.prairie_id !== ligne.prairie_id) action += ` (prairie : ${ancienne ? ancienne.nom : '—'} → ${nouvelle ? nouvelle.nom : '—'})`;
     const dep = fd.get('depuis_prairie') || null;
     if (chevalId && c.prairie_id !== ligne.prairie_id && dep) action += ` le ${Dates.court(dep)}`;
@@ -1065,6 +1097,8 @@ function brancher() {
         case 'absence-cheval': formAbsenceCheval(el.dataset.chevalId, id); break;
         case 'modifier-soin': formEvenement('pr_soins', id); break;
         case 'modifier-rdv': formEvenement('pr_rdv', id); break;
+        case 'note-cheval': formNoteCheval(el.dataset.chevalId); break;
+        case 'modifier-note': formNoteCheval((E().notes_chevaux.find((n) => n.id === id) || {}).cheval_id, id); break;
         case 'suite': {
           const v = el.dataset.valeur;
           if (v === 'date') {

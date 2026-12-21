@@ -154,7 +154,7 @@ function fermerModal() { $('#modal').hidden = true; validerModal = null; }
 
 // ------------------------------------------------------------------ navigation
 // « Plus » regroupe Absences, Pros et Réglages (moins consultés) ; on revient au dernier sous-onglet ouvert.
-const SOUS_PLUS = [['absences', '📅 Absences'], ['pros', '📞 Pros'], ['plus', '⚙️ Réglages']];
+const SOUS_PLUS = [['absences', '📅 Calendrier'], ['pros', '📞 Pros'], ['plus', '⚙️ Réglages']];
 const estSousPlus = (v) => SOUS_PLUS.some(([k]) => k === v);
 function ongletsPlus() {
   return `<div class="onglets">${SOUS_PLUS.map(([k, lib]) => `<button class="${S.vue === k ? 'on' : ''}" data-vue="${k}">${lib}</button>`).join('')}</div>`;
@@ -369,8 +369,31 @@ function vuePrairies() {
   return html;
 }
 
-// ------------------------------------------------------------------ ABSENCES
+// ------------------------------------------------------------------ CALENDRIER (absences des personnes + RDV des pros)
+// Métier du pro d'après le type de soin (« Véto » pour les vaccins et visites, « Pareur » pour le parage…)
+function proDuType(typeId) {
+  const n = nomT(typeId);
+  if (/vaccin|visite|v[ée]t[ée]rinaire/i.test(n)) return 'Véto';
+  if (/parage/i.test(n)) return 'Pareur';
+  if (/dentiste/i.test(n)) return 'Dentiste';
+  if (/ost[ée]o/i.test(n)) return 'Ostéo';
+  return n;
+}
+// RDV (pas les simples rappels) regroupés par jour puis par pro : { date: { pro: { types, chevaux, intervenants } } }
+function rdvParJour() {
+  const res = {};
+  E().rdv.filter((r) => r.genre !== 'rappel').forEach((r) => {
+    const pro = proDuType(r.type_id);
+    const j = (res[r.date] = res[r.date] || {});
+    const g = (j[pro] = j[pro] || { types: new Set(), chevaux: new Set(), intervenants: new Set() });
+    g.types.add(nomT(r.type_id));
+    const c = E().chevaux.find((x) => x.id === r.cheval_id); if (c) g.chevaux.add(c.nom);
+    if (r.intervenant) g.intervenants.add(r.intervenant);
+  });
+  return res;
+}
 function vueAbsences() {
+  const rdvJ = rdvParJour();
   const [a, m] = S.mois.split('-').map(Number);
   const premier = new Date(a, m - 1, 1);
   const decalage = (premier.getDay() + 6) % 7; // lundi = 0
@@ -382,15 +405,25 @@ function vueAbsences() {
     const d = `${S.mois}-${String(j).padStart(2, '0')}`;
     const abs = absentsLe(d);
     cases += `<div class="jour ${d === auj ? 'auj' : ''} ${abs.length > 1 ? 'plusieurs' : ''}"><span class="num">${j}</span>
-      ${abs.map((p) => `<span class="puce" style="background:${couleur(p)}" title="${h(p.prenom)}">${h(p.prenom.slice(0, 2))}</span>`).join('')}</div>`;
+      ${abs.map((p) => `<span class="puce" style="background:${couleur(p)}" title="${h(p.prenom)}">${h(p.prenom.slice(0, 2))}</span>`).join('')}
+      ${Object.keys(rdvJ[d] || {}).sort().map((pro) => `<span class="rdv-cal" title="${h(pro)}">${h(pro)}</span>`).join('')}</div>`;
   }
   const titreMois = premier.toLocaleDateString('fr-BE', { month: 'long', year: 'numeric' });
   const avenir = E().absences.filter((x) => x.fin >= auj).sort((x, y) => x.debut.localeCompare(y.debut));
   return `<section class="carte">
     <div class="titre-ligne"><button class="lien" data-action="mois" data-sens="-1">◀</button><h2 class="mois">${titreMois}</h2><button class="lien" data-action="mois" data-sens="1">▶</button></div>
     <div class="calendrier"><div class="jsem">lu</div><div class="jsem">ma</div><div class="jsem">me</div><div class="jsem">je</div><div class="jsem">ve</div><div class="jsem">sa</div><div class="jsem">di</div>${cases}</div>
-    <p class="gris petit">Fond orangé : au moins deux personnes absentes le même jour.</p>
+    <p class="gris petit">Pastilles de couleur : personnes absentes (fond orangé = au moins deux le même jour). Étiquettes blanches bordées de bleu : rendez-vous des pros.</p>
     <button class="btn" data-action="absence">+ Ajouter une absence</button>
+  </section>
+  <section class="carte"><h2>Rendez-vous à venir</h2>
+    ${(() => {
+      const dates = Object.keys(rdvJ).filter((d) => d >= auj).sort();
+      return dates.length ? dates.map((d) => Object.entries(rdvJ[d]).sort(([x], [y]) => x.localeCompare(y)).map(([pro, g]) => `<div class="journal">
+        <span class="date">${Dates.court(d)}</span>
+        <span><strong>${h(pro)}</strong>${g.intervenants.size ? ` (${[...g.intervenants].map(h).join(', ')})` : ''} · ${[...g.types].map(h).join(', ')}<br><span class="gris">${[...g.chevaux].sort().map(h).join(', ')}</span></span></div>`).join('')).join('')
+        : '<p class="vide">Aucun rendez-vous prévu.</p>';
+    })()}
   </section>
   <section class="carte"><h2>Absences à venir</h2>
     ${avenir.length ? avenir.map((x) => {

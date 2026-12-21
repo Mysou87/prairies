@@ -341,6 +341,10 @@ revoke all on function pr_verifier(text), pr_noter(uuid, text), pr_table_permise
 grant usage on schema public to anon;
 grant execute on function pr_verifier_code(text), pr_lire_tout(text),
   pr_enregistrer(text, uuid, text, jsonb, text), pr_supprimer(text, uuid, text, uuid, text) to anon;
+-- la fonction « agenda » (Edge Function, clé service_role, côté serveur) lit les tables en direct :
+-- sans l'option « exposer automatiquement », service_role n'a aucun droit sur les tables → il faut le donner
+grant usage on schema public to service_role;
+grant select on pr_config, pr_chevaux, pr_chevaux_personnes, pr_rdv, pr_types_soin, pr_personnes, pr_soins to service_role;
 
 -- ---------------------------------------------------------------------
 -- Données de départ

@@ -111,6 +111,25 @@ function alertes(chevaux) {
 const nbCloche = () => alertes(mesChevaux()).filter((a) => a.e.statut !== 'rdv' || Dates.ecart(Dates.aujourdhui(), a.e.date) <= 7).length
   + questionsPourMoi().length;
 
+// RDV à venir de l'accueil : une ligne par jour et par pro (comme dans le calendrier), avec tous les chevaux concernés
+function carteRdvGroupes(liste) {
+  const groupes = new Map();
+  liste.forEach((a) => {
+    const cle = `${a.e.date}|${proDuType(a.type.id)}`;
+    const g = groupes.get(cle) || { date: a.e.date, pro: proDuType(a.type.id), chevaux: new Map(), types: new Set(), absents: new Set() };
+    g.chevaux.set(a.cheval.id, a.cheval.nom); g.types.add(a.type.nom); a.absents.forEach((p) => g.absents.add(p.prenom));
+    groupes.set(cle, g);
+  });
+  return [...groupes.values()].map((g) => {
+    const ids = [...g.chevaux.keys()];
+    return `<div class="alerte s-rdv"${ids.length === 1 ? ` data-cheval="${ids[0]}"` : ''}>
+      <strong>${h(g.pro)}</strong> · ${Dates.court(g.date)} <span class="gris">(${Dates.relatif(g.date)})</span><br>
+      <span>${[...g.chevaux.values()].sort().map(h).join(', ')} : ${[...g.types].map(h).join(', ')}</span>
+      ${g.absents.size ? `<div class="attention">⚠️ ${[...g.absents].map(h).join(', ')} absente à cette date</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
 function phraseAlerte(a) {
   const e = a.e;
   if (e.statut === 'retard') return `en retard (échéance le ${Dates.court(e.date)}${e.limite !== e.date ? `, marge jusqu'au ${Dates.court(e.limite)}` : ''})`;
@@ -118,7 +137,7 @@ function phraseAlerte(a) {
   if (e.statut === 'bientot' && e.date < Dates.aujourdhui()) return `à faire : échéance le ${Dates.court(e.date)}, marge jusqu'au ${Dates.court(e.limite)}`;
   if (e.statut === 'bientot') return `à prévoir vers le ${Dates.court(e.date)} (${Dates.relatif(e.date)})`;
   if (e.statut === 'rdv') return `RDV le ${Dates.court(e.date)} (${Dates.relatif(e.date)})`;
-  if (e.statut === 'rdv-passe') return `RDV du ${Dates.court(e.date)} : fait ? (touche « ✓ Fait » pour le noter dans le carnet)`;
+  if (e.statut === 'rdv-passe') return `RDV du ${Dates.court(e.date)} (coche « Fait ? » pour le noter dans le carnet)`;
   return '';
 }
 
@@ -209,9 +228,10 @@ function vueAccueil() {
   groupes.forEach(([st, titre]) => {
     const g = liste.filter((a) => a.e.statut === st);
     if (!g.length) return;
+    if (st === 'rdv') { html += `<h3>${titre}</h3>` + carteRdvGroupes(g); return; }
     html += `<div class="titre-ligne"><h3>${titre}</h3>${st === 'rdv-passe' && g.length > 1 ? '<button class="lien" data-action="confirmer-tout">✓ Tout confirmer</button>' : ''}</div>` + g.map((a) => `
       <div class="alerte s-${st}" data-cheval="${a.cheval.id}">
-        ${a.e.rdv && a.e.date <= auj ? `<button class="btn petit-btn" data-action="confirmer" data-id="${a.e.rdv.id}">✓ Fait</button>` : ''}
+        ${a.e.rdv && a.e.date <= auj ? `<label class="case-fait" data-action="confirmer" data-id="${a.e.rdv.id}"><input type="checkbox"> Fait ?</label>` : ''}
         <strong>${h(a.cheval.nom)}</strong> · ${h(a.type.nom)}<br>
         <span>${phraseAlerte(a)}</span>
         ${a.absents.length ? `<div class="attention">⚠️ ${a.absents.map((p) => h(p.prenom)).join(', ')} absente à cette date</div>` : ''}
@@ -314,7 +334,7 @@ function vueFiche() {
     ${journal.length ? journal.map((j) => `<div class="journal ${j.genre}">
       <span class="date">${Dates.court(j.date)}</span>
       ${j.genre === 'note' ? `<span>📝 <span class="note-texte">${h(j.texte).replace(/\n/g, '<br>')}</span></span>` : `<span><strong>${j.genre === 'rdv' ? (j.estRappel ? '⏰ Rappel ' : '📅 RDV ') : ''}${h(nomType(j.type_id))}</strong>${j.intervenant ? ' · ' + h(j.intervenant) : ''}${j.remarque ? `<br><span class="gris">${h(j.remarque)}</span>` : ''}</span>`}
-      ${j.genre === 'rdv' && !j.estRappel && j.date <= auj ? `<button class="btn petit-btn" data-action="confirmer" data-id="${j.id}">✓ Fait</button>` : ''}
+      ${j.genre === 'rdv' && !j.estRappel && j.date <= auj ? `<label class="case-fait" data-action="confirmer" data-id="${j.id}"><input type="checkbox"> Fait ?</label>` : ''}
       ${modif ? `<button class="lien-x" data-action="modifier-${j.genre}" data-id="${j.id}" title="Modifier ou supprimer">✏️</button>` : ''}
     </div>`).join('') : '<p class="vide">Rien dans le carnet.</p>'}
   </section>
@@ -434,7 +454,7 @@ function vueAbsences() {
       ${Object.keys(rdvJ[d] || {}).sort().map((pro) => `<span class="rdv-cal" title="${h(pro)}">${h(pro)}</span>`).join('')}</div>`;
   }
   const titreMois = premier.toLocaleDateString('fr-BE', { month: 'long', year: 'numeric' });
-  const avenir = E().absences.filter((x) => x.fin >= auj).sort((x, y) => x.debut.localeCompare(y.debut));
+  const avenir = E().absences.filter((x) => x.fin >= auj && x.debut <= Dates.ajouter(auj, 30)).sort((x, y) => x.debut.localeCompare(y.debut));
   return `<section class="carte">
     <div class="titre-ligne"><button class="lien" data-action="mois" data-sens="-1">◀</button><h2 class="mois">${titreMois}</h2><button class="lien" data-action="mois" data-sens="1">▶</button></div>
     <div class="calendrier"><div class="jsem">lu</div><div class="jsem">ma</div><div class="jsem">me</div><div class="jsem">je</div><div class="jsem">ve</div><div class="jsem">sa</div><div class="jsem">di</div>${cases}</div>
@@ -450,7 +470,7 @@ function vueAbsences() {
         : '<p class="vide">Aucun rendez-vous prévu.</p>';
     })()}
   </section>
-  <section class="carte"><h2>Absences à venir</h2>
+  <section class="carte"><h2>Absences à venir <span class="gris petit">(30 prochains jours)</span></h2>
     ${avenir.length ? avenir.map((x) => {
       const p = personne(x.personne_id);
       const modif = estGerante() || x.personne_id === S.moi;
@@ -1217,6 +1237,7 @@ function brancher() {
           break;
         }
         case 'confirmer': {
+          ev.preventDefault(); // case « Fait ? » : un seul déclenchement, la vue est redessinée juste après
           const r = E().rdv.find((x) => x.id === id);
           if (r) { await confirmerRdv(r); rendre(); }
           break;

@@ -336,6 +336,27 @@ function centre(forme) {
   const pts = forme.trim().split(/\s+/).map((p) => p.split(',').map(Number));
   return [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
 }
+// Durée dans l'état actuel : repos (fermée) ou pâturage (ouverte), pour préparer les rotations
+function dureeEtat(p) {
+  if (!p.depuis) return '';
+  const j = Dates.ecart(p.depuis, Dates.aujourdhui());
+  if (j < 0) return '';
+  return `<strong class="duree-etat"> · ${j} j ${p.etat === 'fermee' ? 'de repos' : 'de pâturage'}</strong>`;
+}
+function carteRepos(parcelles) {
+  const auj = Dates.aujourdhui();
+  const fermees = parcelles.filter((p) => p.etat === 'fermee' && p.depuis && p.depuis <= auj)
+    .sort((a, b) => a.depuis.localeCompare(b.depuis));
+  const ouvertes = parcelles.filter((p) => p.etat === 'ouverte' && p.depuis && p.depuis <= auj)
+    .sort((a, b) => a.depuis.localeCompare(b.depuis));
+  if (!fermees.length && !ouvertes.length) return '';
+  const ligne = (p, quoi) => `<div class="journal"><span>${h(p.nom)} <span class="gris petit">${h((prairie(p.prairie_id) || {}).nom || '')}</span></span><span class="droite"><strong>${Dates.ecart(p.depuis, auj)} j</strong> <span class="gris petit">${quoi}</span></span></div>`;
+  return `<section class="carte"><h2>Rotation des parcelles</h2>
+    ${fermees.length ? `<h3>Au repos, les plus reposées d'abord</h3>${fermees.map((p) => ligne(p, 'de repos')).join('')}` : ''}
+    ${ouvertes.length ? `<h3>Pâturées, depuis le plus longtemps d'abord</h3>${ouvertes.map((p) => ligne(p, 'de pâturage')).join('')}` : ''}
+    <p class="gris petit">Compté à partir de la date du dernier changement d'état. Les parcelles sans date (fermées avant l'appli) n'apparaissent pas.</p>
+  </section>`;
+}
 function vuePrairies() {
   const parcelles = E().parcelles.slice().sort((a, b) => a.ordre - b.ordre);
   const svg = `<svg class="plan" viewBox="${PLAN.viewBox}" role="img" aria-label="Plan des prairies">
@@ -353,12 +374,13 @@ function vuePrairies() {
   let html = `<section class="carte"><h2>Plan</h2><div class="cadre-plan">${svg}</div>
     <div class="legende"><span><i class="e-ouverte"></i>Ouverte</span><span><i class="e-fermee"></i>Fermée</span><span><i class="i-chemin"></i>Équipistes</span><span><i class="zone-ratelier"></i>Râtelier (toujours ouvert)</span></div>
     <p class="gris petit">Touche une parcelle pour voir son historique ou changer son état (proprios des chevaux de cette prairie et gérante). Sur téléphone, fais glisser le plan sur le côté.</p></section>`;
+  html += carteRepos(parcelles);
   prairiesTriees().forEach((pr) => {
     const pa = parcelles.filter((p) => p.prairie_id === pr.id);
     const ch = chevauxActifs().filter((c) => c.prairie_id === pr.id);
     html += `<section class="carte"><h2>${h(pr.nom)}</h2>
       ${pa.map((p) => `<button class="ligne-parcelle" data-parcelle="${p.id}"><i class="e-${p.etat}"></i><strong>${h(p.nom)}</strong>
-        <span>${ETATS[p.etat]}${p.depuis ? ' depuis le ' + Dates.court(p.depuis) : ''}${p.prevue ? ` · changement prévu le ${Dates.court(p.prevue)}` : ''}${p.motif ? ` · ${h(p.motif)}` : ''}</span></button>`).join('')}
+        <span>${ETATS[p.etat]}${p.depuis ? ' depuis le ' + Dates.court(p.depuis) + dureeEtat(p) : ''}${p.prevue ? ` · changement prévu le ${Dates.court(p.prevue)}` : ''}${p.motif ? ` · ${h(p.motif)}` : ''}</span></button>`).join('')}
       <div class="titre-ligne"><h3>Journal</h3>${peutJournal(pr.id) ? `<button class="lien" data-action="journal" data-prairie="${pr.id}">+ Noter</button>` : ''}</div>
       ${E().journal_prairies.filter((j) => j.prairie_id === pr.id).sort((a, b) => b.date.localeCompare(a.date)).map((j) => `<div class="journal">
         <span class="date">${Dates.court(j.date)}</span><span>${h(j.texte)}</span>
@@ -474,6 +496,80 @@ function formPro(id) {
   }, id ? { supprimer: () => effacer('pr_pros', id, `a supprimé le contact ${p.nom}`), confirmation: `Supprimer ${p.nom} des contacts ?` } : {});
 }
 
+// ------------------------------------------------------------------ EXPORT (sauvegarde)
+function chargerScript(src) {
+  return new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => ko(new Error('Chargement impossible : ' + src)); document.head.appendChild(s); });
+}
+function telecharger(nom, contenu, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([contenu], { type }));
+  a.download = nom; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+// Excel lisible : une feuille par sujet, avec les noms (pas les identifiants)
+async function exporterExcel() {
+  if (!window.XLSX) await chargerScript('https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js');
+  const e = E();
+  const ch = (id) => (e.chevaux.find((x) => x.id === id) || {}).nom || '';
+  const pe = (id) => (e.personnes.find((x) => x.id === id) || {}).prenom || '';
+  const pr = (id) => (e.prairies.find((x) => x.id === id) || {}).nom || '';
+  const pa = (id) => (e.parcelles.find((x) => x.id === id) || {}).nom || '';
+  const ty = (id) => (e.types.find((x) => x.id === id) || {}).nom || '';
+  const tri = (l, k) => (l || []).slice().sort((a, b) => String(a[k] || '').localeCompare(String(b[k] || '')));
+  const feuilles = {
+    'Chevaux': tri(e.chevaux, 'nom').map((c) => ({ Nom: c.nom, Prairie: pr(c.prairie_id), Proprios: proprios(c.id).map((p) => p.prenom).join(', '),
+      'Arrivée': c.arrivee || '', Race: c.race || '', Robe: c.robe || '', Sexe: c.sexe || '', Naissance: c.naissance || '', 'N° de puce': c.puce || '', Passeport: c.passeport || '',
+      HorseID: c.horseid === 'ok' ? 'En ordre' : c.horseid === 'non' ? 'Pas en ordre' : '', 'HorseID vérifié le': c.horseid_le || '', 'Hors calcul foin': c.hors_foin ? 'oui' : '',
+      'Santé': c.sante || '', Ration: c.ration || '', Contacts: c.contacts || '', Remarques: c.remarques || '', Actif: c.actif === false ? 'non' : 'oui' })),
+    'Soins': tri(e.soins, 'date').map((s) => ({ Date: s.date, Cheval: ch(s.cheval_id), Soin: ty(s.type_id), Intervenant: s.intervenant || '', Remarque: s.remarque || '' })),
+    'Rendez-vous et rappels': tri(e.rdv, 'date').map((r) => ({ Date: r.date, Genre: r.genre === 'rappel' ? 'Rappel' : 'RDV', Cheval: ch(r.cheval_id), Soin: ty(r.type_id), Intervenant: r.intervenant || '', Remarque: r.remarque || '' })),
+    'Notes': tri(e.notes_chevaux, 'date').map((n) => ({ Date: n.date, Cheval: ch(n.cheval_id), Note: n.texte })),
+    'Absences chevaux': tri(e.absences_chevaux, 'debut').map((a) => ({ Cheval: ch(a.cheval_id), Du: a.debut, Au: a.fin, Motif: a.motif || '' })),
+    'Changements de prairie': tri(e.sejours, 'depuis').map((s) => ({ Cheval: ch(s.cheval_id), Prairie: pr(s.prairie_id), Depuis: s.depuis || '(depuis toujours)' })),
+    'Paniers': tri(e.paniers, 'debut').map((p) => ({ Cheval: ch(p.cheval_id), 'Mis le': p.debut, 'Enlevé le': p.fin || '', Remarque: p.remarque || '' })),
+    'Foin': tri(e.foin, 'date').map((f) => ({ Date: f.date, Prairie: pr(f.prairie_id), 'Grandes balles carrées': Number(f.carrees) || 0, 'Balles rondes': Number(f.rondes) || 0,
+      'Petits ballots': Number(f.ballots) || 0, 'Poids d\'un ballot (kg)': Number(f.poids_ballot) || 0, 'Total (kg)': Math.round(kgFoin(f)), 'Fond donné ailleurs': f.fond_donne ? 'oui' : '', Remarque: f.remarque || '' })),
+    'Parcelles': e.parcelles.slice().sort((a, b) => a.ordre - b.ordre).map((p) => ({ Prairie: pr(p.prairie_id), Parcelle: p.nom, 'État': ETATS[p.etat] || p.etat, Depuis: p.depuis || '', 'Changement prévu': p.prevue || '', Motif: p.motif || '' })),
+    'Historique parcelles': tri(e.etats_parcelles, 'date').map((x) => ({ Date: x.date, Parcelle: pa(x.parcelle_id), 'État': x.etat ? (ETATS[x.etat] || x.etat) : '(note)', Note: x.motif || '' })),
+    'Journal prairies': tri(e.journal_prairies, 'date').map((j) => ({ Date: j.date, Prairie: pr(j.prairie_id), Texte: j.texte })),
+    'Absences personnes': tri(e.absences, 'debut').map((a) => ({ Personne: pe(a.personne_id), Du: a.debut, Au: a.fin, Remarque: a.remarque || '' })),
+    'Personnes': tri(e.personnes, 'prenom').map((p) => ({ 'Prénom': p.prenom, 'Rôle': p.role === 'gerante' ? 'Gérante' : 'Proprio', Admin: p.admin ? 'oui' : '' })),
+    'Types de soin': e.types.slice().sort((a, b) => a.ordre - b.ordre).map((t) => ({ Soin: t.nom, 'Délai (jours, 0 = au cas par cas)': t.delai_jours, 'Rappel (jours avant)': t.rappel_jours, 'Marge (jours)': t.marge_jours || 0, Actif: t.actif === false ? 'non' : 'oui' })),
+    'Pros': tri(e.pros, 'categorie').map((p) => ({ 'Catégorie': p.categorie, Nom: p.nom, 'Téléphone': p.telephone || '' })),
+    'Infos': tri(e.infos, 'cree_le').reverse().map((i) => ({ Date: Dates.horodatage(i.cree_le), Auteur: pe(i.auteur_id), Texte: i.texte })),
+    'Historique': (e.historique || []).map((x) => ({ Date: Dates.horodatage(x.cree_le), Qui: x.auteur || '', Action: x.action })),
+  };
+  const wb = XLSX.utils.book_new();
+  Object.entries(feuilles).forEach(([nom, lignes]) => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(lignes.length ? lignes : [{ '(vide)': '' }]), nom.slice(0, 31)));
+  XLSX.writeFile(wb, `prairies-export-${Dates.aujourdhui()}.xlsx`);
+}
+// Copie technique complète (pour pouvoir tout restaurer si besoin)
+function exporterJson() {
+  telecharger(`prairies-sauvegarde-${Dates.aujourdhui()}.json`, JSON.stringify(E(), null, 1), 'application/json');
+}
+
+// ------------------------------------------------------------------ AGENDA (abonnement iCal)
+function adresseAgenda(tous) {
+  const j = E().agenda_jeton;
+  if (!j || !CONFIG.SUPABASE_URL) return '';
+  return `${CONFIG.SUPABASE_URL}/functions/v1/agenda?t=${j}&p=${S.moi}${tous ? '&tous=1' : ''}`;
+}
+function carteAgenda() {
+  const adr = adresseAgenda(false);
+  if (!adr) return `<section class="carte"><h2>📅 Mon agenda</h2><p class="gris petit">${Donnees.DEMO ? 'Pas disponible en mode démo.' : 'Agenda pas encore activé (voir LISEZMOI).'}</p></section>`;
+  const webcal = adr.replace(/^https:/, 'webcal:');
+  return `<section class="carte"><h2>📅 Mon agenda</h2>
+    <p class="gris petit">Abonne ton agenda (téléphone ou ordinateur) : les rendez-vous des pros, les rappels et les vaccins à prévoir ${estGerante() ? 'de tous les chevaux' : 'de tes chevaux'} y apparaissent tout seuls, avec une alerte la veille. Une seule fois à faire.</p>
+    <a class="btn" href="${h(webcal)}">📱 iPhone, iPad, Mac : s'abonner</a>
+    <button class="btn secondaire" data-action="copier-agenda" data-adresse="${h(adr)}">📋 Copier l'adresse (Google, Outlook…)</button>
+    <details class="details-foin"><summary>Comment faire avec Google Agenda ou Outlook ?</summary>
+      <p class="petit"><strong>Google Agenda</strong> : sur un ordinateur, calendar.google.com → à gauche, « Autres agendas » → <strong>+</strong> → « À partir de l'URL » → coller l'adresse. Il apparaît ensuite aussi sur le téléphone. Google met parfois plusieurs heures à se mettre à jour.</p>
+      <p class="petit"><strong>Outlook</strong> : « Ajouter un calendrier » → « S'abonner à partir du web » → coller l'adresse.</p>
+      ${!estGerante() ? `<p class="petit">Pour suivre <strong>tous</strong> les chevaux de l'écurie : <button class="lien" data-action="copier-agenda" data-adresse="${h(adresseAgenda(true))}">copier l'adresse « tous les chevaux »</button></p>` : ''}
+      <p class="gris petit">Cette adresse est personnelle : ne la diffuse pas en dehors de l'écurie.</p>
+    </details></section>`;
+}
+
 // ------------------------------------------------------------------ PLUS
 function vuePlus() {
   let html = `<section class="carte"><h2>${h(moi().prenom)}</h2>
@@ -490,6 +586,11 @@ function vuePlus() {
         <span class="gris">${t.delai_jours ? 'tous les ' + Delais.texte(t.delai_jours) : 'rappel au cas par cas'} · rappel ${t.rappel_jours} j avant${t.marge_jours ? ` · marge ${t.marge_jours} j` : ''}${t.actif === false ? ' · désactivé' : ''}</span></span>
         <button class="lien" data-action="type" data-id="${t.id}">Modifier</button></div>`).join('')}</section>`;
   }
+  html += carteAgenda();
+  if (peutGerer()) html += `<section class="carte"><h2>Sauvegarde</h2>
+    <p class="gris petit">Le plan gratuit de Supabase ne garde pas de sauvegarde récupérable. Exporte de temps en temps (par ex. une fois par mois) et range le fichier en lieu sûr.</p>
+    <button class="btn" data-action="exporter">⬇️ Exporter tout (Excel)</button>
+    <button class="lien" data-action="exporter-json">Copie technique complète (JSON)</button></section>`;
   html += `<section class="carte"><h2>Historique des modifications</h2>
     ${E().historique.length ? E().historique.slice(0, 150).map((x) => `<div class="hist"><span class="gris">${Dates.horodatage(x.cree_le)}</span> <strong>${h(x.auteur || '?')}</strong> ${h(x.action)}</div>`).join('') : '<p class="vide">Rien pour l\'instant.</p>'}
   </section>`;
@@ -1097,6 +1198,14 @@ function brancher() {
         case 'absence-cheval': formAbsenceCheval(el.dataset.chevalId, id); break;
         case 'modifier-soin': formEvenement('pr_soins', id); break;
         case 'modifier-rdv': formEvenement('pr_rdv', id); break;
+        case 'exporter': el.disabled = true; el.textContent = 'Préparation…'; try { await exporterExcel(); } catch (err) { alert(err.message); } rendre(); break;
+        case 'exporter-json': exporterJson(); break;
+        case 'copier-agenda': {
+          const adr = el.dataset.adresse;
+          try { await navigator.clipboard.writeText(adr); alert('Adresse copiée. Colle-la dans ton agenda.'); }
+          catch (err) { prompt('Copie cette adresse :', adr); }
+          break;
+        }
         case 'note-cheval': formNoteCheval(el.dataset.chevalId); break;
         case 'modifier-note': formNoteCheval((E().notes_chevaux.find((n) => n.id === id) || {}).cheval_id, id); break;
         case 'suite': {

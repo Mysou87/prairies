@@ -264,6 +264,7 @@ begin
     'sejours',   (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from pr_sejours t),
     'absences_chevaux', (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from pr_absences_chevaux t),
     'notes_chevaux', (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from pr_notes_chevaux t),
+    'agenda_jeton', (select valeur from pr_config where cle = 'agenda'),
     'paniers',   (select coalesce(jsonb_agg(to_jsonb(t) order by t.debut desc), '[]') from pr_paniers t),
     'pros',      (select coalesce(jsonb_agg(to_jsonb(t) order by t.categorie, t.nom), '[]') from pr_pros t),
     'infos',     (select coalesce(jsonb_agg(to_jsonb(t) order by t.cree_le desc), '[]')
@@ -345,4 +346,7 @@ grant execute on function pr_verifier_code(text), pr_lire_tout(text),
 -- Données de départ
 -- ---------------------------------------------------------------------
 insert into pr_config (cle, valeur) values ('code', 'CHANGER-MOI')
+  on conflict (cle) do nothing;
+-- jeton des abonnements d'agenda (différent du code commun ; changer = tous les abonnements cessent de marcher)
+insert into pr_config (cle, valeur) values ('agenda', replace(gen_random_uuid()::text, '-', ''))
   on conflict (cle) do nothing;

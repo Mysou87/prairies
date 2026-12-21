@@ -1,0 +1,34 @@
+# Garde le projet Supabase éveillé : un projet gratuit se met en pause après 7 jours sans activité.
+# Deux fois par semaine, on appelle la base (avec un faux code : la réponse est simplement « false »).
+name: Ping Supabase
+
+on:
+  schedule:
+    - cron: '17 6 * * 1,4'   # lundi et jeudi, 6 h 17 UTC
+  workflow_dispatch:          # bouton « Run workflow » pour tester à la main
+
+permissions:
+  contents: read
+  actions: write              # pour se réactiver soi-même (voir la dernière étape)
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Appeler la base
+        run: |
+          URL=$(grep -oP "SUPABASE_URL: '\K[^']+" js/config.js)
+          CLE=$(grep -oP "SUPABASE_ANON_KEY: '\K[^']+" js/config.js)
+          REPONSE=$(curl -sS --fail-with-body -X POST "$URL/rest/v1/rpc/pr_verifier_code" \
+            -H "apikey: $CLE" -H "Content-Type: application/json" -d '{"p_code":"ping-automatique"}')
+          echo "Réponse de la base : $REPONSE"
+          test "$REPONSE" = "false"
+
+      # GitHub coupe les tâches planifiées d'un dépôt public sans commit depuis 60 jours :
+      # en se réactivant à chaque passage, la tâche ne s'arrête jamais.
+      - name: Rester actif
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/ping-supabase.yml/enable"

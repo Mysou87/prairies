@@ -179,3 +179,7 @@ hr { border: 0; border-top: 1px solid #eee; margin: 1rem 0; }
 
 /* RDV des pros dans le calendrier */
 .rdv-cal { width: 100%; background: #fff; border: 1px solid var(--bleu); color: var(--bleu); font-size: .58rem; font-weight: 700; border-radius: 4px; padding: 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.duree-etat { font-weight: 600; color: var(--vert); }
+
+a.btn { display: inline-block; text-decoration: none; margin: .2rem 0 .5rem; }

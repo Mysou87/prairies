@@ -681,7 +681,7 @@ function texteSejour(c) {
 }
 const remplissages = (prairieId) => (E().foin || []).filter((f) => f.prairie_id === prairieId).sort((a, b) => a.date.localeCompare(b.date));
 
-// Consommation : périodes entre deux remplissages, et moyenne récente (au moins 30 jours si possible).
+// Consommation : périodes entre deux remplissages, et moyenne de la saison (du 1er août au 31 juillet).
 function consoFoin(prairieId) {
   const liste = remplissages(prairieId);
   // les chevaux marqués « hors foin » (ex. : un shetland) ne comptent pas dans la division
@@ -703,10 +703,10 @@ function consoFoin(prairieId) {
   let recent = null;
   if (liste.length >= 2) {
     const dernier = liste[liste.length - 1];
-    let k = liste.length - 2;
-    while (k > 0 && Dates.ecart(liste[k].date, dernier.date) < 30) k--;
-    // plusieurs remplissages le même jour : on remonte au premier de ce jour-là
-    while (k > 0 && liste[k - 1].date === liste[k].date) k--;
+    // moyenne sur TOUTE la saison de foin (du 1er août au 31 juillet), du premier au dernier remplissage
+    const [an, mo] = dernier.date.split('-').map(Number);
+    const debutSaison = `${mo >= 8 ? an : an - 1}-08-01`;
+    const k = liste.findIndex((f) => f.date >= debutSaison);
     const jours = Dates.ecart(liste[k].date, dernier.date);
     const total = liste.slice(k, liste.length - 1).reduce((s, f) => s + kgFoin(f), 0);
     const fond = liste.slice(k + 1).filter((f) => f.fond_donne).length;
@@ -734,7 +734,7 @@ function carteFoin(pr) {
       <div><span class="gris petit">Par cheval</span><strong>${recent.parCheval ? '≈ ' + kgJ(recent.parCheval) : '—'}</strong><span class="gris petit">par jour${nb ? `<br>(${recent.arrives.length ? (Math.round(recent.nbMoyen * 10) / 10).toLocaleString('fr-BE') + ' chevaux en moyenne' : nb + ' chevaux'})` : ''}</span></div>
       <div><span class="gris petit">Sur 30 jours</span><strong>≈ ${kg(recent.parJour * 30)}</strong><span class="gris petit">pour la prairie</span></div>
     </div>
-    <p class="gris petit">Moyenne du ${Dates.court(recent.du)} au ${Dates.court(recent.au)} (${recent.jours} jours, ${kg(recent.total)}). Calcul approximatif : on suppose que le râtelier est vide à chaque remplissage, en comptant jour par jour les chevaux présents dans la prairie (arrivées, changements de prairie, stages et cliniques compris).${recent.arrives.length ? ` Présent${recent.arrives.length > 1 ? 's' : ''} seulement une partie de la période (arrivée, changement de prairie, stage ou clinique) : ${recent.arrives.map(h).join(', ')}.` : ''} Petits ballots comptés à ${POIDS_BALLOT} kg, sauf autre poids encodé.${horsFoin.length ? ` Pas compté${horsFoin.length > 1 ? 's' : ''} : ${horsFoin.map(h).join(', ')} (mange très peu au râtelier).` : ''}${recent.fond ? ` <strong>Sur cette période, le fond du râtelier a été donné ${recent.fond} fois à d'autres chevaux (non pesé) : la consommation réelle de la prairie est un peu plus basse.</strong>` : ''}</p>`
+    <p class="gris petit">Moyenne de la saison, du ${Dates.court(recent.du)} au ${Dates.court(recent.au)} (${recent.jours} jours, ${kg(recent.total)}). Calcul approximatif : on suppose que le râtelier est vide à chaque remplissage, en comptant jour par jour les chevaux présents dans la prairie (arrivées, changements de prairie, stages et cliniques compris).${recent.arrives.length ? ` Présent${recent.arrives.length > 1 ? 's' : ''} seulement une partie de la période (arrivée, changement de prairie, stage ou clinique) : ${recent.arrives.map(h).join(', ')}.` : ''} Petits ballots comptés à ${POIDS_BALLOT} kg, sauf autre poids encodé.${horsFoin.length ? ` Pas compté${horsFoin.length > 1 ? 's' : ''} : ${horsFoin.map(h).join(', ')} (mange très peu au râtelier).` : ''}${recent.fond ? ` <strong>Sur cette période, le fond du râtelier a été donné ${recent.fond} fois à d'autres chevaux (non pesé) : la consommation réelle de la prairie est un peu plus basse.</strong>` : ''}</p>`
     : liste.length === 1 ? '<p class="gris petit">La consommation se calculera dès le prochain remplissage.</p>' : ''}
     ${liste.length ? `<details class="details-foin"><summary>Tous les remplissages (${liste.length})</summary>
       ${liste.slice().reverse().map((f) => { const p = parPeriode.get(f.id); return `<div class="journal">

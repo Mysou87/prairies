@@ -1,0 +1,56 @@
+// Plan du site, redessiné à partir de la capture (repère : image de 949 × 731 px).
+// Formes = points SVG « x,y x,y … ». Noms provisoires, modifiables dans l'appli.
+// etiq (facultatif) = [x, y, angle, taille] pour placer le nom quand le centre ne convient pas (bandes étroites).
+// Types de soin de départ : [nom, délai (jours), rappel (jours avant), marge avant « en retard » (jours)]
+// Délai 0 = pas de rappel automatique : la proprio choisit son rappel après chaque soin.
+const TYPES_INITIAUX = [
+  ['Vaccin grippe + tétanos', 365, 30, 14], ['Vaccin rhino', 183, 30, 14], ['Vaccin West Nile', 365, 30, 14],
+  ['Parage', 0, 7, 0], ['Dentiste', 0, 7, 0], ['Ostéo', 0, 7, 0],
+  ['Vermifuge', 0, 7, 0], ['Shiatsu', 0, 7, 0], ['Visite vétérinaire', 0, 7, 0],
+];
+
+const PLAN = {
+  viewBox: '50 15 870 715',
+  // couloirs (équipistes) où les chevaux circulent toute l'année : décor, pas des parcelles
+  chemins: [
+    '375,89 352,111',                                      // couloir devant la piste → zone du râtelier
+    '375,89 452,114 527,154 600,160 680,150 770,140',      // entre les « Nord » et Centre clair / Bleue
+    '345,124 450,163 528,199 600,193 722,183 748,180',     // entre Centre clair / Bleue et Bordeaux / Rouge haut
+    '330,146 498,287 688,482',
+    '551,156 545,180 535,200 525,250 495,285',             // couloir central sud-nord, rejoint le couloir devant les « Nord »
+    '743,150 725,300 688,482',
+  ],
+  // zones qui ne sont pas des parcelles
+  zones: [
+    { nom: 'Piste', forme: '265,105 352,25 385,38 372,62 302,135' },
+    // jonction des couloirs près de la piste, avec le râtelier à foin : toujours ouverte
+    { nom: 'Râtelier', forme: '308,141 344,108 366,114 354,134 328,153', classe: 'zone-ratelier' },
+  ],
+  reperes: [
+    { texte: 'Abreuvoir', x: 688, y: 482, tx: 700, ty: 530 },
+  ],
+  prairies: [
+    { nom: 'Prairie 1 (Est)', ordre: 1, parcelles: [
+      { nom: 'Est (entière)', forme: '778,88 885,72 900,200 905,545 860,565 712,515 760,305 775,150' },
+    ]},
+    { nom: 'Prairie 2 (Centre)', ordre: 2, foin: true, parcelles: [
+      { nom: 'Nord 1', forme: '392,42 470,80 455,115 378,85' },
+      { nom: 'Nord 2', forme: '470,80 530,103 522,150 455,115' },
+      { nom: 'Nord 3', forme: '530,103 598,118 597,150 522,150' },
+      { nom: 'Nord 4', forme: '598,118 680,110 680,142 597,150' },
+      { nom: 'Nord 5', forme: '680,110 778,90 775,133 680,142' },
+      { nom: 'Centre clair', forme: '372,100 450,122 532,162 528,196 375,120', etiq: [455, 145, 24, 11] },
+      { nom: 'Bleue', forme: '572,170 730,147 722,180 570,196' },
+      { nom: 'Bordeaux', forme: '350,128 520,200 526,245 495,278 465,270 345,148', etiq: [455, 210, 32, 13] },
+      { nom: 'Rouge haut', forme: '540,205 722,182 715,305 540,258' },
+      { nom: 'Rouge bas', forme: '540,258 715,305 668,425 525,290' },
+      { nom: 'Bande est 1', forme: '745,152 772,150 760,300 735,300', etiq: [753, 226, -86, 10] },
+      { nom: 'Bande est 2', forme: '735,300 760,300 712,472 700,462', etiq: [727, 385, -73, 10] },
+      { nom: 'Bande sud-ouest 1', forme: '307,156 330,142 490,290 470,306', etiq: [399, 224, 41, 10] },
+      { nom: 'Bande sud-ouest 2', forme: '470,306 490,290 702,495 685,511', etiq: [587, 401, 42, 10] },
+    ]},
+    { nom: 'Prairie 3 (Sud)', ordre: 3, foin: true, parcelles: [
+      { nom: 'Sud (entière)', forme: '62,315 258,118 697,530 518,722' },
+    ]},
+  ],
+};

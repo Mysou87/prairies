@@ -1,0 +1,1161 @@
+// Appli « Prairies » : interface.
+const S = {
+  code: localStorage.getItem('prairies_code') || '',
+  moi: localStorage.getItem('prairies_moi') || '',
+  vue: sessionStorage.getItem('prairies_vue') || 'accueil',
+  chevalId: sessionStorage.getItem('prairies_cheval') || '',
+  voirTous: false,
+  mois: Dates.aujourdhui().slice(0, 7),
+};
+const COULEURS = ['#c2410c', '#0369a1', '#7c3aed', '#be185d', '#15803d', '#a16207', '#0f766e', '#b91c1c', '#4338ca', '#57534e'];
+const ETATS = { ouverte: 'Ouverte', fermee: 'Fermée' };
+const STATUTS = {
+  retard: 'En retard', 'rdv-passe': 'RDV passé', bientot: 'À prévoir', rdv: 'RDV fixé',
+  ok: 'À jour', inconnu: 'Pas de date', 'non-suivi': 'Au cas par cas',
+};
+const $ = (s) => document.querySelector(s);
+const E = () => Donnees.etat;
+const h = echapper;
+
+// ------------------------------------------------------------------ personnes et droits
+const moi = () => E().personnes.find((p) => p.id === S.moi);
+const estGerante = () => moi() && moi().role === 'gerante';
+const estAdmin = () => moi() && moi().admin;
+const peutGerer = () => estAdmin() || estGerante(); // ajouter chevaux, personnes, types de soin
+// une parcelle : la gérante, les personnes autorisées, et les proprios qui ont un cheval dans cette prairie
+const peutModifierParcelle = (p) => estGerante() || (moi() && moi().peut_parcelles)
+  || E().chevaux.some((c) => c.actif !== false && c.prairie_id === p.prairie_id && estAMoi(c));
+// journal d'une prairie : mêmes personnes que pour ses parcelles
+const peutJournal = (prairieId) => peutModifierParcelle({ prairie_id: prairieId });
+// foin du râtelier : tout le monde peut encoder (on remplit pour dépanner)
+const peutFoin = () => !!moi();
+// panier : périodes (fin vide = encore mis)
+const periodesPanier = (cid) => E().paniers.filter((x) => x.cheval_id === cid).sort((a, b) => b.debut.localeCompare(a.debut));
+const panierActuel = (cid) => {
+  const auj = Dates.aujourdhui();
+  return E().paniers.find((x) => x.cheval_id === cid && x.debut <= auj && (!x.fin || x.fin >= auj));
+};
+const textePanier = (cid) => { const p = panierActuel(cid); return p ? `🧺 Panier depuis le ${Dates.court(p.debut)}` : '🧺 Sans panier'; };
+const personne = (id) => E().personnes.find((p) => p.id === id);
+const proprios = (chevalId) => E().liens.filter((l) => l.cheval_id === chevalId).map((l) => personne(l.personne_id)).filter(Boolean);
+const estAMoi = (c) => E().liens.some((l) => l.cheval_id === c.id && l.personne_id === S.moi);
+const peutModifierCheval = (c) => estGerante() || estAMoi(c);
+const chevauxActifs = () => E().chevaux.filter((c) => c.actif !== false).sort((a, b) => a.nom.localeCompare(b.nom));
+const mesChevaux = () => chevauxActifs().filter((c) => estGerante() || estAMoi(c));
+const typesActifs = () => E().types.filter((t) => t.actif !== false).sort((a, b) => a.ordre - b.ordre);
+const prairiesTriees = () => E().prairies.slice().sort((a, b) => a.ordre - b.ordre);
+const prairie = (id) => E().prairies.find((p) => p.id === id);
+function couleur(p) {
+  if (p.couleur) return p.couleur;
+  const i = E().personnes.slice().sort((a, b) => a.cree_le.localeCompare(b.cree_le) || a.prenom.localeCompare(b.prenom)).findIndex((x) => x.id === p.id);
+  return COULEURS[i % COULEURS.length];
+}
+const absentsLe = (date) => E().absences.filter((a) => a.debut <= date && a.fin >= date).map((a) => personne(a.personne_id)).filter(Boolean);
+
+// ------------------------------------------------------------------ échéances
+// rendez-vous pas encore confirmés (aucun soin du même type noté à cette date ou après)
+const rdvEnAttente = () => E().rdv.filter((r) => r.genre === 'rappel'
+  || !E().soins.some((s) => s.cheval_id === r.cheval_id && s.type_id === r.type_id && s.date >= r.date));
+// un nouveau soin remplace les rappels « penser à reprendre RDV » en attente
+async function nettoyerRappels(chevalId, typeId) {
+  for (const r of E().rdv.filter((x) => x.genre === 'rappel' && x.cheval_id === chevalId && x.type_id === typeId)) {
+    await effacer('pr_rdv', r.id, '');
+  }
+}
+async function confirmerRdv(r) {
+  await nettoyerRappels(r.cheval_id, r.type_id);
+  const c = E().chevaux.find((x) => x.id === r.cheval_id);
+  // suite vide : si ce soin n'a pas de rappel automatique, la proprio recevra la question « quand veux-tu un rappel ? »
+  await ecrire('pr_soins', { cheval_id: r.cheval_id, type_id: r.type_id, date: r.date, intervenant: '', remarque: r.remarque || '', suite: null, auteur_id: S.moi },
+    `a confirmé : ${nomT(r.type_id)} de ${c ? c.nom : '?'} (RDV du ${Dates.court(r.date)})`);
+}
+
+// Soins sans rappel automatique, pour lesquels la proprio n'a pas encore choisi de rappel.
+function questionsPourMoi() {
+  const res = [];
+  chevauxActifs().filter(estAMoi).forEach((c) => typesActifs().forEach((t) => {
+    if (Soins.delai(c, t) !== 0) return;
+    const dernier = E().soins.filter((s) => s.cheval_id === c.id && s.type_id === t.id).sort((a, b) => b.date.localeCompare(a.date))[0];
+    if (!dernier || dernier.suite) return;
+    if (E().rdv.some((r) => r.cheval_id === c.id && r.type_id === t.id && r.date > dernier.date)) return;
+    res.push({ cheval: c, type: t, soin: dernier });
+  }));
+  return res;
+}
+const CHOIX_RAPPEL = [['42', '6 sem.'], ['61', '2 mois'], ['91', '3 mois'], ['183', '6 mois'], ['365', '1 an']];
+async function choisirSuite(soinId, valeur) {
+  const s = E().soins.find((x) => x.id === soinId);
+  const c = E().chevaux.find((x) => x.id === s.cheval_id);
+  if (valeur === 'aucun') {
+    await ecrire('pr_soins', { id: s.id, suite: 'aucun' }, `ne veut pas de rappel pour : ${nomT(s.type_id)} de ${c.nom}`);
+    return;
+  }
+  const date = /^\d{4}-/.test(valeur) ? valeur : Dates.ajouter(s.date, Number(valeur));
+  await ecrire('pr_rdv', { cheval_id: s.cheval_id, type_id: s.type_id, date, genre: 'rappel', remarque: '', auteur_id: S.moi },
+    `a demandé un rappel ${nomT(s.type_id)} pour ${c.nom} vers le ${Dates.court(date)}`);
+  await ecrire('pr_soins', { id: s.id, suite: 'rappel' }, '');
+}
+
+function alertes(chevaux) {
+  const auj = Dates.aujourdhui();
+  const res = [];
+  chevaux.forEach((c) => typesActifs().forEach((t) => {
+    const e = Soins.echeance(E(), c, t);
+    const garder = ['retard', 'rdv-passe', 'bientot'].includes(e.statut) || (e.statut === 'rdv' && Dates.ecart(auj, e.date) <= 30);
+    if (!garder) return;
+    const absents = e.date ? proprios(c.id).filter((p) => absentsLe(e.date < auj ? auj : e.date).includes(p)) : [];
+    res.push({ cheval: c, type: t, e, absents });
+  }));
+  return res.sort((a, b) => (a.e.date || '').localeCompare(b.e.date || ''));
+}
+const nbCloche = () => alertes(mesChevaux()).filter((a) => a.e.statut !== 'rdv' || Dates.ecart(Dates.aujourdhui(), a.e.date) <= 7).length
+  + questionsPourMoi().length;
+
+function phraseAlerte(a) {
+  const e = a.e;
+  if (e.statut === 'retard') return `en retard (échéance le ${Dates.court(e.date)}${e.limite !== e.date ? `, marge jusqu'au ${Dates.court(e.limite)}` : ''})`;
+  if (e.rappel) return `rappel : penser à prendre rendez-vous (prévu vers le ${Dates.court(e.date)})`;
+  if (e.statut === 'bientot' && e.date < Dates.aujourdhui()) return `à faire : échéance le ${Dates.court(e.date)}, marge jusqu'au ${Dates.court(e.limite)}`;
+  if (e.statut === 'bientot') return `à prévoir vers le ${Dates.court(e.date)} (${Dates.relatif(e.date)})`;
+  if (e.statut === 'rdv') return `RDV le ${Dates.court(e.date)} (${Dates.relatif(e.date)})`;
+  if (e.statut === 'rdv-passe') return `RDV du ${Dates.court(e.date)} : fait ? (touche « ✓ Fait » pour le noter dans le carnet)`;
+  return '';
+}
+
+// ------------------------------------------------------------------ écriture
+async function ecrire(table, ligne, action) {
+  try { return await Donnees.enregistrer(S.code, S.moi, table, ligne, action); }
+  catch (err) { alert('Enregistrement impossible : ' + err.message); throw err; }
+}
+async function effacer(table, id, action) {
+  try { await Donnees.supprimer(S.code, S.moi, table, id, action); }
+  catch (err) { alert('Suppression impossible : ' + err.message); throw err; }
+}
+
+// ------------------------------------------------------------------ fenêtre modale
+let validerModal = null;
+function ouvrirModal(titre, corps, valider, options = {}) {
+  validerModal = valider;
+  $('#modal-titre').textContent = titre;
+  $('#modal-corps').innerHTML = corps;
+  $('#modal-valider').textContent = options.texteValider || 'Enregistrer';
+  $('#modal-valider').hidden = !valider;
+  $('#modal-supprimer').hidden = !options.supprimer;
+  $('#modal-supprimer').onclick = options.supprimer ? async () => {
+    if (!confirm(options.confirmation || 'Supprimer ?')) return;
+    try { await options.supprimer(); fermerModal(); rendre(); } catch (e) { /* message déjà affiché */ }
+  } : null;
+  $('#modal').hidden = false;
+  if (options.apres) options.apres($('#modal-corps'));
+  const premier = $('#modal-corps').querySelector('input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea, select');
+  if (premier && !options.pasDeFocus) premier.focus();
+}
+function fermerModal() { $('#modal').hidden = true; validerModal = null; }
+
+// ------------------------------------------------------------------ navigation
+// « Plus » regroupe Absences, Pros et Réglages (moins consultés) ; on revient au dernier sous-onglet ouvert.
+const SOUS_PLUS = [['absences', '📅 Absences'], ['pros', '📞 Pros'], ['plus', '⚙️ Réglages']];
+const estSousPlus = (v) => SOUS_PLUS.some(([k]) => k === v);
+function ongletsPlus() {
+  return `<div class="onglets">${SOUS_PLUS.map(([k, lib]) => `<button class="${S.vue === k ? 'on' : ''}" data-vue="${k}">${lib}</button>`).join('')}</div>`;
+}
+function aller(vue, chevalId) {
+  if (vue === 'menu-plus') vue = sessionStorage.getItem('prairies_plus') || 'absences';
+  if (estSousPlus(vue)) sessionStorage.setItem('prairies_plus', vue);
+  S.vue = vue;
+  if (chevalId !== undefined) S.chevalId = chevalId;
+  sessionStorage.setItem('prairies_vue', S.vue);
+  sessionStorage.setItem('prairies_cheval', S.chevalId);
+  rendre();
+  window.scrollTo(0, 0);
+}
+
+function rendre() {
+  if (!moi()) return ecranChoixNom();
+  $('#ecran-connexion').hidden = true;
+  $('#appli').hidden = false;
+  $('#bandeau-demo').hidden = !Donnees.DEMO;
+  $('#qui').textContent = moi().prenom;
+  const n = nbCloche();
+  $('#cloche-nb').textContent = n;
+  $('#cloche-nb').hidden = n === 0;
+  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('actif', b.dataset.vue === (S.vue === 'fiche' ? 'chevaux' : estSousPlus(S.vue) ? 'menu-plus' : S.vue)));
+  const vues = { accueil: vueAccueil, chevaux: vueChevaux, fiche: vueFiche, prairies: vuePrairies, foin: vueFoin, absences: vueAbsences, pros: vuePros, plus: vuePlus };
+  $('#contenu').innerHTML = (estSousPlus(S.vue) ? ongletsPlus() : '') + (vues[S.vue] || vueAccueil)();
+  brancher();
+}
+
+// ------------------------------------------------------------------ ACCUEIL
+function vueAccueil() {
+  const liste = alertes(S.voirTous ? chevauxActifs() : mesChevaux());
+  const groupes = [
+    ['retard', 'En retard'], ['rdv-passe', 'Rendez-vous passés'], ['bientot', 'À prévoir bientôt'], ['rdv', 'Rendez-vous à venir (30 jours)'],
+  ];
+  const questions = questionsPourMoi();
+  let html = questions.length ? `<section class="carte question"><h2>❓ Quand veux-tu un rappel ?</h2>
+    ${questions.map((q) => `<div class="q-ligne"><div><strong>${h(q.cheval.nom)}</strong> · ${h(q.type.nom)} fait le ${Dates.court(q.soin.date)}</div>
+      <div class="q-choix">${CHOIX_RAPPEL.map(([j, lib]) => `<button class="btn secondaire petit-btn" data-action="suite" data-id="${q.soin.id}" data-valeur="${j}">${lib}</button>`).join('')}
+      <button class="btn secondaire petit-btn" data-action="suite" data-id="${q.soin.id}" data-valeur="date">Autre date</button>
+      <button class="btn secondaire petit-btn" data-action="suite" data-id="${q.soin.id}" data-valeur="aucun">Pas de rappel</button></div></div>`).join('')}
+  </section>` : '';
+  html += `<section class="carte">
+    <div class="titre-ligne"><h2>Échéances</h2>
+      <div class="bascule"><button data-action="voir-mes" class="${S.voirTous ? '' : 'on'}">${estGerante() ? 'Tous' : 'Mes chevaux'}</button>${estGerante() ? '' : `<button data-action="voir-tous" class="${S.voirTous ? 'on' : ''}">Tous</button>`}</div>
+    </div>
+    <div class="boutons"><button class="btn" data-action="passage">+ Soins faits (plusieurs chevaux)</button>
+    <button class="btn secondaire" data-action="rdv">+ Fixer un rendez-vous</button></div>`;
+  if (!liste.length) html += '<p class="vide">Rien à signaler. 🎉</p>';
+  const auj = Dates.aujourdhui();
+  groupes.forEach(([st, titre]) => {
+    const g = liste.filter((a) => a.e.statut === st);
+    if (!g.length) return;
+    html += `<div class="titre-ligne"><h3>${titre}</h3>${st === 'rdv-passe' && g.length > 1 ? '<button class="lien" data-action="confirmer-tout">✓ Tout confirmer</button>' : ''}</div>` + g.map((a) => `
+      <div class="alerte s-${st}" data-cheval="${a.cheval.id}">
+        ${a.e.rdv && a.e.date <= auj ? `<button class="btn petit-btn" data-action="confirmer" data-id="${a.e.rdv.id}">✓ Fait</button>` : ''}
+        <strong>${h(a.cheval.nom)}</strong> · ${h(a.type.nom)}<br>
+        <span>${phraseAlerte(a)}</span>
+        ${a.absents.length ? `<div class="attention">⚠️ ${a.absents.map((p) => h(p.prenom)).join(', ')} absente à cette date</div>` : ''}
+      </div>`).join('');
+  });
+  html += '</section>';
+
+  const infos = E().infos.slice().sort((a, b) => b.cree_le.localeCompare(a.cree_le));
+  html += `<section class="carte"><h2>Fil d'infos</h2>
+    <form id="form-info"><textarea name="texte" rows="2" placeholder="Une info pour tout le monde (clôture, foin, vétérinaire…)" required></textarea>
+    <button class="btn">Publier</button></form>
+    ${infos.length ? infos.map((i) => {
+      const p = personne(i.auteur_id);
+      const supp = estGerante() || i.auteur_id === S.moi;
+      return `<div class="info"><div class="info-tete"><span class="pastille" style="background:${p ? couleur(p) : '#999'}"></span>
+        <strong>${h(p ? p.prenom : '?')}</strong> <span class="gris">${Dates.horodatage(i.cree_le)}</span>
+        ${supp ? `<button class="lien-x" data-action="suppr-info" data-id="${i.id}" title="Supprimer">✕</button>` : ''}</div>
+        <div class="info-texte">${h(i.texte).replace(/\n/g, '<br>')}</div></div>`;
+    }).join('') : '<p class="vide">Pas encore de message.</p>'}
+  </section>`;
+  return html;
+}
+
+// ------------------------------------------------------------------ CHEVAUX
+function pireStatut(c) {
+  const ordre = ['retard', 'rdv-passe', 'bientot', 'rdv'];
+  const st = typesActifs().map((t) => Soins.echeance(E(), c, t).statut);
+  return ordre.find((o) => st.includes(o)) || 'ok';
+}
+function vueChevaux() {
+  let html = '';
+  prairiesTriees().forEach((pr) => {
+    const ch = chevauxActifs().filter((c) => c.prairie_id === pr.id);
+    html += `<section class="carte"><h2>${h(pr.nom)}</h2>${ch.length ? '' : '<p class="vide">Aucun cheval.</p>'}<div class="grille-chevaux">` +
+      ch.map((c) => {
+        const st = pireStatut(c);
+        return `<button class="cheval ${estAMoi(c) ? 'a-moi' : ''}" data-cheval="${c.id}">
+          <span class="point s-${st}" title="${STATUTS[st]}"></span>
+          <strong>${h(c.nom)}</strong>${panierActuel(c.id) ? ' <span title="Panier">🧺</span>' : ''}
+          <span class="gris">${proprios(c.id).map((p) => h(p.prenom)).join(', ')}</span></button>`;
+      }).join('') + '</div></section>';
+  });
+  const sans = chevauxActifs().filter((c) => !prairie(c.prairie_id));
+  if (sans.length) html += `<section class="carte"><h2>Sans prairie</h2><div class="grille-chevaux">${sans.map((c) => `<button class="cheval" data-cheval="${c.id}"><strong>${h(c.nom)}</strong></button>`).join('')}</div></section>`;
+  if (peutGerer()) html += '<button class="btn secondaire" data-action="nouveau-cheval">+ Ajouter un cheval</button>';
+  return html;
+}
+
+function vueFiche() {
+  const c = E().chevaux.find((x) => x.id === S.chevalId);
+  if (!c) { S.vue = 'chevaux'; return vueChevaux(); }
+  const modif = peutModifierCheval(c);
+  const pr = prairie(c.prairie_id);
+  const champ = (lib, v) => v ? `<div class="champ"><span class="gris">${lib}</span><div>${h(v).replace(/\n/g, '<br>')}</div></div>` : '';
+  const identite = [['Arrivée à l\'écurie', c.arrivee ? Dates.long(c.arrivee) : ''], ['Race', c.race], ['Robe', c.robe], ['Sexe', c.sexe], ['Naissance', c.naissance], ['N° de puce', c.puce], ['Passeport', c.passeport]]
+    .map(([l, v]) => champ(l, v)).join('');
+
+  const lignesSoins = typesActifs().map((t) => {
+    const e = Soins.echeance(E(), c, t);
+    const prochaine = e.statut === 'non-suivi' ? '—' : e.date ? Dates.court(e.date) : '?';
+    return `<tr><td>${h(t.nom)}<div class="gris petit">${e.delai === 0 ? (e.rappel ? 'rappel choisi' : 'rappel au cas par cas') : 'tous les ' + Delais.texte(e.delai)}</div></td>
+      <td class="date">${e.dernier ? Dates.court(e.dernier) : '—'}</td><td class="date">${prochaine}</td>
+      <td><span class="etiquette s-${e.statut}">${STATUTS[e.statut]}</span></td></tr>`;
+  }).join('');
+
+  const auj = Dates.aujourdhui();
+  const journal = [
+    ...E().soins.filter((s) => s.cheval_id === c.id).map((s) => ({ ...s, genre: 'soin' })),
+    ...rdvEnAttente().filter((r) => r.cheval_id === c.id).map((r) => ({ ...r, estRappel: r.genre === 'rappel', genre: 'rdv' })),
+  ].sort((a, b) => b.date.localeCompare(a.date));
+  const nomType = (id) => { const t = E().types.find((x) => x.id === id); return t ? t.nom : '?'; };
+  const pan = panierActuel(c.id);
+  const periodes = periodesPanier(c.id);
+
+  return `<button class="retour" data-vue="chevaux">← Tous les chevaux</button>
+  <section class="carte">
+    <h2 class="nom-cheval">${h(c.nom)} ${pan ? '<span class="etiquette s-rdv">🧺 Panier</span>' : ''}</h2>
+    <p class="gris">${pr ? h(pr.nom) + texteSejour(c) : 'Sans prairie'} · ${proprios(c.id).map((p) => h(p.prenom)).join(', ') || 'pas de proprio'}</p>
+    ${pan ? `<p>🧺 Panier depuis le ${Dates.court(pan.debut)}${pan.fin ? `, à enlever le ${Dates.court(pan.fin)}` : ''}</p>` : ''}
+    ${foinCheval(c)}
+    ${modif ? `<div class="boutons">
+      <button class="btn" data-action="soin" data-id="${c.id}">+ Soin fait</button>
+      <button class="btn" data-action="rdv" data-id="${c.id}">+ Rendez-vous</button>
+      <button class="btn secondaire" data-action="panier" data-id="${c.id}">🧺 Panier</button>
+      <button class="btn secondaire" data-action="modifier-cheval" data-id="${c.id}">✏️ Fiche</button>
+    </div>` : '<p class="gris petit">Lecture seule : seules ses proprios et la gérante peuvent modifier cette fiche.</p>'}
+  </section>
+  <section class="carte"><div class="titre-ligne"><h2>Soins</h2>${modif ? `<button class="lien" data-action="delais" data-id="${c.id}">Régler les délais</button>` : ''}</div>
+    <table class="soins"><colgroup><col style="width:33%"><col style="width:22%"><col style="width:21%"><col style="width:24%"></colgroup><thead><tr><th>Soin</th><th>Dernier</th><th>Prochain</th><th></th></tr></thead><tbody>${lignesSoins}</tbody></table>
+  </section>
+  <section class="carte"><h2>Informations</h2>
+    ${identite || ''}${champ('Santé (allergies, traitements, antécédents)', c.sante)}${champ('Ration et compléments', c.ration)}
+    ${champ('Contacts (véto, maréchal, dentiste, ostéo…)', c.contacts)}${champ('Remarques', c.remarques)}
+    ${!identite && !c.sante && !c.ration && !c.contacts && !c.remarques ? '<p class="vide">Fiche encore vide.</p>' : ''}
+  </section>
+  <section class="carte"><h2>Carnet</h2>
+    ${journal.length ? journal.map((j) => `<div class="journal ${j.genre}">
+      <span class="date">${Dates.court(j.date)}</span>
+      <span><strong>${j.genre === 'rdv' ? (j.estRappel ? '⏰ Rappel ' : '📅 RDV ') : ''}${h(nomType(j.type_id))}</strong>${j.intervenant ? ' · ' + h(j.intervenant) : ''}${j.remarque ? `<br><span class="gris">${h(j.remarque)}</span>` : ''}</span>
+      ${j.genre === 'rdv' && !j.estRappel && j.date <= auj ? `<button class="btn petit-btn" data-action="confirmer" data-id="${j.id}">✓ Fait</button>` : ''}
+      ${modif ? `<button class="lien-x" data-action="modifier-${j.genre}" data-id="${j.id}" title="Modifier ou supprimer">✏️</button>` : ''}
+    </div>`).join('') : '<p class="vide">Aucun soin encodé.</p>'}
+  </section>
+  <section class="carte"><div class="titre-ligne"><h2>Panier</h2>${modif ? `<button class="lien" data-action="panier" data-id="${c.id}">${pan && !pan.fin ? 'Enlever le panier' : 'Mettre le panier'}</button>` : ''}</div>
+    ${periodes.length ? periodes.map((p) => `<div class="journal"><span>🧺 du <strong>${Dates.court(p.debut)}</strong> ${p.fin ? `au <strong>${Dates.court(p.fin)}</strong> <span class="gris">(${Dates.ecart(p.debut, p.fin) + 1} jours)</span>` : '<span class="gris">… encore mis</span>'}
+      ${p.remarque ? `<br><span class="gris">${h(p.remarque)}</span>` : ''}</span>
+      ${modif ? `<button class="lien" data-action="periode-panier" data-id="${p.id}">✏️</button>` : ''}</div>`).join('') : '<p class="vide">Jamais de panier noté.</p>'}
+  </section>
+  <section class="carte"><div class="titre-ligne"><h2>Absences</h2>${modif ? `<button class="lien" data-action="absence-cheval" data-cheval-id="${c.id}">+ Ajouter</button>` : ''}</div>
+    <p class="gris petit">Stage, clinique… : le cheval n'est dans aucune prairie ces jours-là (compte pour le calcul du foin).</p>
+    ${absencesCheval(c.id).map((a) => `<div class="journal"><span>🚚 ${a.debut === a.fin ? `le <strong>${Dates.court(a.debut)}</strong>` : `du <strong>${Dates.court(a.debut)}</strong> au <strong>${Dates.court(a.fin)}</strong>`} <span class="gris">(${Dates.ecart(a.debut, a.fin) + 1} jour${a.debut === a.fin ? '' : 's'})</span>${a.motif ? ` · ${h(a.motif)}` : ''}</span>
+      ${modif ? `<button class="lien-x" data-action="absence-cheval" data-cheval-id="${c.id}" data-id="${a.id}">✏️</button>` : ''}</div>`).join('') || '<p class="vide">Aucune absence notée.</p>'}
+  </section>
+  ${peutGerer() ? `<button class="btn danger" data-action="suppr-cheval" data-id="${c.id}">Retirer ce cheval de l'appli</button>` : ''}`;
+}
+
+// ------------------------------------------------------------------ PRAIRIES
+function centre(forme) {
+  const pts = forme.trim().split(/\s+/).map((p) => p.split(',').map(Number));
+  return [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+}
+function vuePrairies() {
+  const parcelles = E().parcelles.slice().sort((a, b) => a.ordre - b.ordre);
+  const svg = `<svg class="plan" viewBox="${PLAN.viewBox}" role="img" aria-label="Plan des prairies">
+    ${PLAN.zones.map((z) => `<polygon class="zone ${z.classe || ''}" points="${z.forme}"/>`).join('')}
+    ${parcelles.map((p) => `<polygon class="parcelle e-${p.etat}" points="${p.forme}" data-parcelle="${p.id}"><title>${h(p.nom)} : ${ETATS[p.etat]}</title></polygon>`).join('')}
+    ${PLAN.chemins.map((c) => `<polyline class="chemin" points="${c}"/>`).join('')}
+    ${PLAN.zones.map((z) => { const [x, y] = centre(z.forme); return `<text x="${x}" y="${y}" class="etiq-zone ${z.classe || ''}">${h(z.nom)}</text>`; }).join('')}
+    ${parcelles.map((p) => {
+      const modele = PLAN.prairies.flatMap((pr) => pr.parcelles).find((m) => m.forme === p.forme);
+      const [x, y, angle, taille] = (modele && modele.etiq) || [...centre(p.forme), 0, 13];
+      return `<text x="${x}" y="${y}" class="etiq-parcelle" style="font-size:${taille}px" ${angle ? `transform="rotate(${angle} ${x} ${y})"` : ''}>${h(p.nom)}</text>`;
+    }).join('')}
+    ${PLAN.reperes.map((r) => `<circle cx="${r.x}" cy="${r.y}" r="6" class="repere"/><text x="${r.tx || r.x + 9}" y="${r.ty || r.y + 4}" class="etiq-repere">${h(r.texte)}</text>`).join('')}
+  </svg>`;
+  let html = `<section class="carte"><h2>Plan</h2><div class="cadre-plan">${svg}</div>
+    <div class="legende"><span><i class="e-ouverte"></i>Ouverte</span><span><i class="e-fermee"></i>Fermée</span><span><i class="i-chemin"></i>Équipistes</span><span><i class="zone-ratelier"></i>Râtelier (toujours ouvert)</span></div>
+    <p class="gris petit">Touche une parcelle pour voir son historique ou changer son état (proprios des chevaux de cette prairie et gérante). Sur téléphone, fais glisser le plan sur le côté.</p></section>`;
+  prairiesTriees().forEach((pr) => {
+    const pa = parcelles.filter((p) => p.prairie_id === pr.id);
+    const ch = chevauxActifs().filter((c) => c.prairie_id === pr.id);
+    html += `<section class="carte"><h2>${h(pr.nom)}</h2>
+      ${pa.map((p) => `<button class="ligne-parcelle" data-parcelle="${p.id}"><i class="e-${p.etat}"></i><strong>${h(p.nom)}</strong>
+        <span>${ETATS[p.etat]}${p.depuis ? ' depuis le ' + Dates.court(p.depuis) : ''}${p.prevue ? ` · changement prévu le ${Dates.court(p.prevue)}` : ''}${p.motif ? ` · ${h(p.motif)}` : ''}</span></button>`).join('')}
+      <div class="titre-ligne"><h3>Journal</h3>${peutJournal(pr.id) ? `<button class="lien" data-action="journal" data-prairie="${pr.id}">+ Noter</button>` : ''}</div>
+      ${E().journal_prairies.filter((j) => j.prairie_id === pr.id).sort((a, b) => b.date.localeCompare(a.date)).map((j) => `<div class="journal">
+        <span class="date">${Dates.court(j.date)}</span><span>${h(j.texte)}</span>
+        ${peutJournal(pr.id) ? `<button class="lien-x" data-action="journal" data-prairie="${pr.id}" data-id="${j.id}">✏️</button>` : ''}</div>`).join('') || '<p class="vide">Rien de noté.</p>'}
+      <h3>Chevaux</h3>
+      ${ch.map((c) => `<div class="ligne-panier"><span>${h(c.nom)}</span>
+        ${peutModifierCheval(c) ? `<button class="panier-btn ${panierActuel(c.id) ? 'on' : ''}" data-action="panier" data-id="${c.id}">${textePanier(c.id)}</button>`
+          : `<span class="panier-btn ${panierActuel(c.id) ? 'on' : ''}">${textePanier(c.id)}</span>`}</div>`).join('') || '<p class="vide">Aucun cheval.</p>'}
+    </section>`;
+  });
+  return html;
+}
+
+// ------------------------------------------------------------------ ABSENCES
+function vueAbsences() {
+  const [a, m] = S.mois.split('-').map(Number);
+  const premier = new Date(a, m - 1, 1);
+  const decalage = (premier.getDay() + 6) % 7; // lundi = 0
+  const nbJours = new Date(a, m, 0).getDate();
+  const auj = Dates.aujourdhui();
+  let cases = '';
+  for (let i = 0; i < decalage; i++) cases += '<div class="jour vide-j"></div>';
+  for (let j = 1; j <= nbJours; j++) {
+    const d = `${S.mois}-${String(j).padStart(2, '0')}`;
+    const abs = absentsLe(d);
+    cases += `<div class="jour ${d === auj ? 'auj' : ''} ${abs.length > 1 ? 'plusieurs' : ''}"><span class="num">${j}</span>
+      ${abs.map((p) => `<span class="puce" style="background:${couleur(p)}" title="${h(p.prenom)}">${h(p.prenom.slice(0, 2))}</span>`).join('')}</div>`;
+  }
+  const titreMois = premier.toLocaleDateString('fr-BE', { month: 'long', year: 'numeric' });
+  const avenir = E().absences.filter((x) => x.fin >= auj).sort((x, y) => x.debut.localeCompare(y.debut));
+  return `<section class="carte">
+    <div class="titre-ligne"><button class="lien" data-action="mois" data-sens="-1">◀</button><h2 class="mois">${titreMois}</h2><button class="lien" data-action="mois" data-sens="1">▶</button></div>
+    <div class="calendrier"><div class="jsem">lu</div><div class="jsem">ma</div><div class="jsem">me</div><div class="jsem">je</div><div class="jsem">ve</div><div class="jsem">sa</div><div class="jsem">di</div>${cases}</div>
+    <p class="gris petit">Fond orangé : au moins deux personnes absentes le même jour.</p>
+    <button class="btn" data-action="absence">+ Ajouter une absence</button>
+  </section>
+  <section class="carte"><h2>Absences à venir</h2>
+    ${avenir.length ? avenir.map((x) => {
+      const p = personne(x.personne_id);
+      const modif = estGerante() || x.personne_id === S.moi;
+      return `<div class="journal"><span class="pastille" style="background:${p ? couleur(p) : '#999'}"></span>
+        <span><strong>${h(p ? p.prenom : '?')}</strong> ${x.debut === x.fin ? `le ${Dates.court(x.debut)}` : `du ${Dates.court(x.debut)} au ${Dates.court(x.fin)}`}${x.remarque ? `<br><span class="gris">${h(x.remarque)}</span>` : ''}</span>
+        ${modif ? `<button class="lien" data-action="absence" data-id="${x.id}">Modifier</button>` : ''}</div>`;
+    }).join('') : '<p class="vide">Aucune absence prévue.</p>'}
+  </section>`;
+}
+
+// ------------------------------------------------------------------ PROS (carnet d'adresses commun)
+const ORDRE_CATEGORIES = ['Vétérinaires', 'Pareurs', 'Dentistes', 'Ostéopathes', 'Shiatsu', 'Transporteurs', 'Profs'];
+function categoriesPros() {
+  const cats = [...new Set(E().pros.map((p) => p.categorie))];
+  return cats.sort((a, b) => {
+    const ia = ORDRE_CATEGORIES.indexOf(a), ib = ORDRE_CATEGORIES.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+  });
+}
+function vuePros() {
+  const cats = categoriesPros();
+  return `<button class="btn" data-action="pro" style="margin-bottom:.8rem">+ Ajouter un contact</button>` + cats.map((cat) => `<section class="carte"><h2>${h(cat)}</h2>
+    ${E().pros.filter((p) => p.categorie === cat).sort((a, b) => a.nom.localeCompare(b.nom)).map((p) => `<div class="ligne-pro">
+      <span><strong>${h(p.nom)}</strong></span>
+      ${p.telephone ? `<a class="tel" href="tel:${h(p.telephone.replace(/[^+\d]/g, ''))}">📞 ${h(p.telephone)}</a>` : '<span class="gris">pas de numéro</span>'}
+      <button class="lien" data-action="pro" data-id="${p.id}">✏️</button></div>`).join('')}</section>`).join('')
+    + (cats.length ? '' : '<p class="vide">Aucun contact.</p>');
+}
+
+function formPro(id) {
+  const p = id ? E().pros.find((x) => x.id === id) : {};
+  ouvrirModal(id ? p.nom : 'Nouveau contact', `
+    <label>Catégorie<input name="categorie" list="liste-cats" value="${h(p.categorie || '')}" required placeholder="Vétérinaires, Pareurs…"></label>
+    <datalist id="liste-cats">${[...new Set([...ORDRE_CATEGORIES, ...categoriesPros()])].map((c) => `<option value="${h(c)}">`).join('')}</datalist>
+    ${champTexte('nom', 'Nom', p.nom)}
+    <label>Téléphone<input name="telephone" type="tel" value="${h(p.telephone || '')}" placeholder="+32 …"></label>`,
+  async (fd) => {
+    const nom = (fd.get('nom') || '').trim();
+    if (!nom) { alert('Il faut un nom.'); return false; }
+    const ligne = { categorie: fd.get('categorie').trim(), nom, telephone: fd.get('telephone') };
+    if (id) ligne.id = id;
+    await ecrire('pr_pros', ligne, id ? `a modifié le contact ${nom}` : `a ajouté le contact ${nom} (${ligne.categorie})`);
+  }, id ? { supprimer: () => effacer('pr_pros', id, `a supprimé le contact ${p.nom}`), confirmation: `Supprimer ${p.nom} des contacts ?` } : {});
+}
+
+// ------------------------------------------------------------------ PLUS
+function vuePlus() {
+  let html = `<section class="carte"><h2>${h(moi().prenom)}</h2>
+    <p class="gris">${estGerante() ? 'Gérante' : 'Propriétaire'}${estAdmin() ? ' · administratrice' : ''}</p>
+    <button class="btn secondaire" data-action="changer">Changer de personne</button>
+    ${Donnees.DEMO ? '<button class="btn secondaire" data-action="reinit-demo">Remettre la démo à zéro</button>' : ''}</section>`;
+  if (peutGerer()) {
+    html += `<section class="carte"><div class="titre-ligne"><h2>Personnes</h2><button class="lien" data-action="personne">+ Ajouter</button></div>
+      ${E().personnes.slice().sort((a, b) => a.prenom.localeCompare(b.prenom)).map((p) => `<div class="journal"><span class="pastille" style="background:${couleur(p)}"></span>
+        <span><strong>${h(p.prenom)}</strong> <span class="gris">${p.role === 'gerante' ? 'gérante' : 'proprio'}${p.admin ? ' · admin' : ''}${p.peut_parcelles && p.role !== 'gerante' ? ' · parcelles' : ''}</span></span>
+        <button class="lien" data-action="personne" data-id="${p.id}">Modifier</button></div>`).join('')}</section>
+    <section class="carte"><div class="titre-ligne"><h2>Types de soin</h2><button class="lien" data-action="type">+ Ajouter</button></div>
+      ${E().types.slice().sort((a, b) => a.ordre - b.ordre).map((t) => `<div class="journal"><span><strong>${h(t.nom)}</strong>
+        <span class="gris">${t.delai_jours ? 'tous les ' + Delais.texte(t.delai_jours) : 'rappel au cas par cas'} · rappel ${t.rappel_jours} j avant${t.marge_jours ? ` · marge ${t.marge_jours} j` : ''}${t.actif === false ? ' · désactivé' : ''}</span></span>
+        <button class="lien" data-action="type" data-id="${t.id}">Modifier</button></div>`).join('')}</section>`;
+  }
+  html += `<section class="carte"><h2>Historique des modifications</h2>
+    ${E().historique.length ? E().historique.slice(0, 150).map((x) => `<div class="hist"><span class="gris">${Dates.horodatage(x.cree_le)}</span> <strong>${h(x.auteur || '?')}</strong> ${h(x.action)}</div>`).join('') : '<p class="vide">Rien pour l\'instant.</p>'}
+  </section>`;
+  return html;
+}
+
+// ------------------------------------------------------------------ formulaires
+const optionsTypes = (sel) => typesActifs().map((t) => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>${h(t.nom)}</option>`).join('');
+const champDate = (nom, lib, val, requis) => `<label>${lib}<input type="date" name="${nom}" value="${val || ''}" ${requis ? 'required' : ''}></label>`;
+const champTexte = (nom, lib, val, plh) => `<label>${lib}<input name="${nom}" value="${h(val || '')}" placeholder="${h(plh || '')}"></label>`;
+const champZone = (nom, lib, val, plh) => `<label>${lib}<textarea name="${nom}" rows="3" placeholder="${h(plh || '')}">${h(val || '')}</textarea></label>`;
+const nomT = (id) => (E().types.find((t) => t.id === id) || {}).nom || '?';
+
+// cases à cocher : soins (plusieurs à la fois) et chevaux (TOUS les chevaux : on dépanne les proprios absentes)
+const cochesTypes = () => `<div class="groupe-coches"><strong>Soin(s)</strong><br>${typesActifs().map((t) =>
+  `<label class="coche"><input type="checkbox" name="types" value="${t.id}"> ${h(t.nom)}</label>`).join('')}</div>`;
+const cochesChevaux = () => prairiesTriees().map((pr) => {
+  const ch = chevauxActifs().filter((c) => c.prairie_id === pr.id);
+  if (!ch.length) return '';
+  return `<div class="groupe-coches"><div class="titre-ligne"><strong>${h(pr.nom)}</strong><button type="button" class="lien" data-tous="${pr.id}">tous</button></div>
+    ${ch.map((c) => `<label class="coche"><input type="checkbox" name="chevaux" value="${c.id}" data-prairie="${pr.id}"> ${h(c.nom)}</label>`).join('')}</div>`;
+}).join('');
+const brancherTous = (corps) => corps.querySelectorAll('[data-tous]').forEach((b) => b.addEventListener('click', () => {
+  const cases = corps.querySelectorAll(`input[data-prairie="${b.dataset.tous}"]`);
+  const tout = [...cases].every((x) => x.checked);
+  cases.forEach((x) => { x.checked = !tout; });
+}));
+function lireChoix(fd, chevalId) {
+  const ids = chevalId ? [chevalId] : fd.getAll('chevaux');
+  const types = fd.getAll('types');
+  if (!types.length) { alert('Coche au moins un soin.'); return null; }
+  if (!ids.length) { alert('Coche au moins un cheval.'); return null; }
+  return { ids, types };
+}
+
+function formSoin(chevalId) {
+  const multi = !chevalId;
+  ouvrirModal(multi ? 'Soins faits' : `Soin fait : ${E().chevaux.find((c) => c.id === chevalId).nom}`, `
+    ${cochesTypes()}
+    ${champDate('date', 'Date', Dates.aujourdhui(), true)}
+    ${champTexte('intervenant', 'Intervenant', '', 'Ex. : Dr Martin, Lionel…')}
+    ${champTexte('remarque', 'Remarque', '', 'Facultatif')}
+    ${champDate('rdv', 'Prochain rendez-vous déjà fixé le… (facultatif)', '')}
+    <label>Sinon, rappel pour reprendre rendez-vous <span class="gris">(soins sans rappel automatique : parage, dentiste, ostéo…)</span>
+      <select name="suite"><option value="">Demander à la proprio dans l'appli</option>
+      ${CHOIX_RAPPEL.map(([j, lib]) => `<option value="${j}">Dans ${lib}</option>`).join('')}<option value="aucun">Pas de rappel</option></select></label>
+    ${multi ? `<p class="gris petit">Chevaux concernés :</p>${cochesChevaux()}` : ''}`,
+  async (fd) => {
+    const choix = lireChoix(fd, chevalId);
+    if (!choix) return false;
+    const date = fd.get('date');
+    if (fd.get('rdv') && fd.get('rdv') <= date) { alert('Le prochain rendez-vous doit être après la date du soin.'); return false; }
+    for (const id of choix.ids) {
+      const c = E().chevaux.find((x) => x.id === id);
+      for (const type_id of choix.types) {
+        await nettoyerRappels(id, type_id);
+        const t = E().types.find((x) => x.id === type_id);
+        const sansAuto = Soins.delai(c, t) === 0;
+        const suite = fd.get('rdv') ? 'rdv' : (sansAuto && fd.get('suite') ? (fd.get('suite') === 'aucun' ? 'aucun' : 'rappel') : null);
+        const soin = await ecrire('pr_soins', { cheval_id: id, type_id, date, intervenant: fd.get('intervenant'), remarque: fd.get('remarque'), suite, auteur_id: S.moi },
+          `a encodé : ${nomT(type_id)} de ${c.nom} le ${Dates.court(date)}`);
+        if (suite === 'rappel') {
+          const quand = Dates.ajouter(date, Number(fd.get('suite')));
+          await ecrire('pr_rdv', { cheval_id: id, type_id, date: quand, genre: 'rappel', remarque: '', auteur_id: S.moi },
+            `a demandé un rappel ${nomT(type_id)} pour ${c.nom} vers le ${Dates.court(quand)}`);
+        }
+        if (soin && fd.get('rdv')) {
+          await ecrire('pr_rdv', { cheval_id: id, type_id, date: fd.get('rdv'), remarque: '', auteur_id: S.moi },
+            `a fixé un RDV ${nomT(type_id)} pour ${c.nom} le ${Dates.court(fd.get('rdv'))}`);
+        }
+      }
+    }
+  }, { pasDeFocus: true, apres: brancherTous });
+}
+
+function formRdv(chevalId) {
+  const c = chevalId ? E().chevaux.find((x) => x.id === chevalId) : null;
+  ouvrirModal(c ? `Rendez-vous : ${c.nom}` : 'Fixer un rendez-vous', `
+    ${cochesTypes()}
+    ${champDate('date', 'Date du rendez-vous', '', true)}
+    ${champTexte('remarque', 'Remarque', '', 'Ex. : Dr Martin, le matin')}
+    ${c ? '' : `<p class="gris petit">Chevaux concernés :</p>${cochesChevaux()}`}`,
+  async (fd) => {
+    const choix = lireChoix(fd, chevalId);
+    if (!choix) return false;
+    for (const id of choix.ids) {
+      const cv = E().chevaux.find((x) => x.id === id);
+      for (const type_id of choix.types) {
+        await ecrire('pr_rdv', { cheval_id: id, type_id, date: fd.get('date'), remarque: fd.get('remarque'), auteur_id: S.moi },
+          `a fixé un RDV ${nomT(type_id)} pour ${cv.nom} le ${Dates.court(fd.get('date'))}`);
+      }
+    }
+  }, { pasDeFocus: true, apres: brancherTous });
+}
+
+// Corriger un soin du carnet, un rendez-vous ou un rappel (date, intervenant, remarque), ou le supprimer.
+function formEvenement(table, id) {
+  const liste = table === 'pr_soins' ? E().soins : E().rdv;
+  const ev = liste.find((x) => x.id === id);
+  const c = E().chevaux.find((x) => x.id === ev.cheval_id);
+  const quoi = table === 'pr_soins' ? 'soin' : (ev.genre === 'rappel' ? 'rappel' : 'rendez-vous');
+  ouvrirModal(`${nomT(ev.type_id)} de ${c.nom}`, `
+    <p class="gris petit">Modifier ce ${quoi}.</p>
+    ${champDate('date', 'Date', ev.date, true)}
+    ${table === 'pr_soins' ? champTexte('intervenant', 'Intervenant', ev.intervenant) : ''}
+    ${champTexte('remarque', 'Remarque', ev.remarque, 'Facultatif')}`,
+  async (fd) => {
+    const ligne = { id, date: fd.get('date'), remarque: fd.get('remarque') };
+    if (table === 'pr_soins') ligne.intervenant = fd.get('intervenant');
+    const action = ligne.date !== ev.date
+      ? `a déplacé ${quoi === 'soin' ? 'le soin' : 'le ' + quoi} ${nomT(ev.type_id)} de ${c.nom} du ${Dates.court(ev.date)} au ${Dates.court(ligne.date)}`
+      : `a modifié ${quoi === 'soin' ? 'le soin' : 'le ' + quoi} ${nomT(ev.type_id)} de ${c.nom} du ${Dates.court(ev.date)}`;
+    await ecrire(table, ligne, action);
+  }, {
+    pasDeFocus: true,
+    supprimer: () => effacer(table, id, `a supprimé ${quoi === 'soin' ? 'le soin' : 'le ' + quoi} ${nomT(ev.type_id)} de ${c.nom} du ${Dates.court(ev.date)}`),
+    confirmation: `Supprimer ce ${quoi} ?`,
+  });
+}
+
+// Journal d'une prairie (premier jour de foin, fauche, travaux…)
+function formJournal(prairieId, id) {
+  const pr = prairie(prairieId);
+  const j = id ? E().journal_prairies.find((x) => x.id === id) : { date: Dates.aujourdhui() };
+  ouvrirModal(`Journal : ${pr.nom}`, `
+    ${champDate('date', 'Date', j.date, true)}
+    ${champTexte('texte', 'Quoi ?', j.texte, 'Ex. : premier jour de foin, fauche, clôture réparée…')}`,
+  async (fd) => {
+    const texte = (fd.get('texte') || '').trim();
+    if (!texte) { alert('Écris ce qui s\'est passé.'); return false; }
+    const ligne = { prairie_id: prairieId, date: fd.get('date'), texte, auteur_id: S.moi };
+    if (id) ligne.id = id;
+    await ecrire('pr_prairies_journal', ligne, `a noté dans le journal de ${pr.nom} (${Dates.court(ligne.date)}) : ${texte}`);
+  }, id ? { supprimer: () => effacer('pr_prairies_journal', id, `a supprimé une note du journal de ${pr.nom}`), confirmation: 'Supprimer cette note ?' } : {});
+}
+
+// ------------------------------------------------------------------ FOIN (râtelier des prairies 2 et 3)
+// Un remplissage = des grandes balles carrées, des balles rondes (350 kg) et/ou des petits ballots (11 à 15 kg).
+// On suppose que le râtelier est vide quand on le remplit : le foin d'un remplissage est mangé jusqu'au suivant.
+const POIDS_BALLE = 350, POIDS_BALLOT = 13;
+const kgFoin = (f) => ((Number(f.carrees) || 0) + (Number(f.rondes) || 0)) * (Number(f.poids_balle) || POIDS_BALLE)
+  + (Number(f.ballots) || 0) * (Number(f.poids_ballot) || POIDS_BALLOT);
+const kg = (x) => `${Math.round(x).toLocaleString('fr-BE')} kg`;
+const kgJ = (x) => `${(Math.round(x * 10) / 10).toLocaleString('fr-BE')} kg`;
+function texteFoin(f) {
+  const n = (v) => String(Number(v)).replace('.', ',');
+  const pl = (v, un, plusieurs) => `${n(v)} ${Number(v) > 1 ? plusieurs : un}`.replace(/ /g, ' '); // jamais coupé
+  return [
+    Number(f.carrees) ? pl(f.carrees, 'grande balle carrée', 'grandes balles carrées') : '',
+    Number(f.rondes) ? pl(f.rondes, 'balle ronde', 'balles rondes') : '',
+    Number(f.ballots) ? pl(f.ballots, 'petit ballot', 'petits ballots') : '',
+  ].filter(Boolean).join(', ') || 'rien';
+}
+function foinCheval(c) {
+  const pr = c.prairie_id && prairie(c.prairie_id);
+  if (!pr || !pr.foin) return '';
+  if (c.hors_foin) return '<p class="gris">🌾 Ne compte pas dans le calcul du foin du râtelier.</p>';
+  const { nb, recent } = consoFoin(pr.id);
+  if (!recent || !nb || !recent.parCheval) return '';
+  if (c.arrivee && c.arrivee >= recent.au) return '<p class="gris">🌾 Arrivé récemment : sa part de foin se calculera aux prochains remplissages.</p>';
+  return `<p>🌾 Foin du râtelier : ≈ <strong>${kgJ(recent.parCheval)}</strong> par jour <span class="gris petit">(moyenne de la prairie partagée entre ${nb} chevaux, ${Dates.court(recent.du)} – ${Dates.court(recent.au)})</span></p>`;
+}
+// Séjours : dans quelle prairie était un cheval un jour donné (historique des changements de prairie).
+// Pas de séjour noté = toujours dans sa prairie actuelle ; avant son arrivée à l'écurie = absent.
+const sejours = (chevalId) => (E().sejours || []).filter((s) => s.cheval_id === chevalId).sort((a, b) => (a.depuis || '').localeCompare(b.depuis || ''));
+const absencesCheval = (chevalId) => (E().absences_chevaux || []).filter((a) => a.cheval_id === chevalId).sort((a, b) => b.debut.localeCompare(a.debut));
+function prairieLe(c, d) {
+  if (c.arrivee && d < c.arrivee) return null;
+  if (absencesCheval(c.id).some((a) => a.debut <= d && d <= a.fin)) return null; // stage, clinique… : dans aucune prairie
+  const l = sejours(c.id);
+  if (!l.length) return c.prairie_id;
+  let p = l[0].prairie_id;
+  l.forEach((s) => { if (!s.depuis || s.depuis <= d) p = s.prairie_id; });
+  return p;
+}
+function texteSejour(c) {
+  const l = sejours(c.id);
+  const der = l[l.length - 1];
+  if (!der || !der.depuis || der.prairie_id !== c.prairie_id) return '';
+  const avant = l.length > 1 ? prairie(l[l.length - 2].prairie_id) : null;
+  return ` depuis le ${Dates.court(der.depuis)}${avant ? ` (avant : ${h(avant.nom)})` : ''}`;
+}
+const remplissages = (prairieId) => (E().foin || []).filter((f) => f.prairie_id === prairieId).sort((a, b) => a.date.localeCompare(b.date));
+
+// Consommation : périodes entre deux remplissages, et moyenne récente (au moins 30 jours si possible).
+function consoFoin(prairieId) {
+  const liste = remplissages(prairieId);
+  // les chevaux marqués « hors foin » (ex. : un shetland) ne comptent pas dans la division
+  const nb = chevauxActifs().filter((c) => c.prairie_id === prairieId && !c.hors_foin).length;
+  const horsFoin = chevauxActifs().filter((c) => c.prairie_id === prairieId && c.hors_foin).map((c) => c.nom);
+  // « jours-chevaux » d'une période : chaque jour, on compte les chevaux qui étaient dans CETTE prairie
+  // (arrivée à l'écurie et changements de prairie compris)
+  const comptes = chevauxActifs().filter((c) => !c.hors_foin);
+  const ici = (c, d) => prairieLe(c, d) === prairieId;
+  const joursChevaux = (du, au) => { let s = 0; for (let d = du; d < au; d = Dates.ajouter(d, 1)) comptes.forEach((c) => { if (ici(c, d)) s++; }); return s; };
+  const arrivesPendant = (du, au) => comptes.filter((c) => { let vu = false, pas = false; for (let d = du; d < au; d = Dates.ajouter(d, 1)) { if (ici(c, d)) vu = true; else pas = true; } return vu && pas; }).map((c) => c.nom);
+  const periodes = [];
+  for (let i = 0; i < liste.length - 1; i++) {
+    const jours = Dates.ecart(liste[i].date, liste[i + 1].date);
+    // fond_donne sur le remplissage SUIVANT = le reste de celui-ci a été donné à d'autres chevaux (non pesé)
+    const jc = joursChevaux(liste[i].date, liste[i + 1].date);
+    if (jours > 0) periodes.push({ f: liste[i], jours, kg: kgFoin(liste[i]), parJour: kgFoin(liste[i]) / jours, parCheval: jc ? kgFoin(liste[i]) / jc : null, fond: !!liste[i + 1].fond_donne });
+  }
+  let recent = null;
+  if (liste.length >= 2) {
+    const dernier = liste[liste.length - 1];
+    let k = liste.length - 2;
+    while (k > 0 && Dates.ecart(liste[k].date, dernier.date) < 30) k--;
+    // plusieurs remplissages le même jour : on remonte au premier de ce jour-là
+    while (k > 0 && liste[k - 1].date === liste[k].date) k--;
+    const jours = Dates.ecart(liste[k].date, dernier.date);
+    const total = liste.slice(k, liste.length - 1).reduce((s, f) => s + kgFoin(f), 0);
+    const fond = liste.slice(k + 1).filter((f) => f.fond_donne).length;
+    const jc = joursChevaux(liste[k].date, dernier.date);
+    if (jours > 0) recent = { du: liste[k].date, au: dernier.date, jours, total, parJour: total / jours, fond,
+      parCheval: jc ? total / jc : null, nbMoyen: jc / jours, arrives: arrivesPendant(liste[k].date, dernier.date) };
+  }
+  // par mois (foin mis dans le râtelier)
+  const mois = {};
+  liste.forEach((f) => { const m = f.date.slice(0, 7); mois[m] = (mois[m] || 0) + kgFoin(f); });
+  return { liste, nb, horsFoin, periodes, recent, mois };
+}
+
+function carteFoin(pr) {
+  const { liste, nb, horsFoin, periodes, recent, mois } = consoFoin(pr.id);
+  const peut = peutFoin();
+  const auj = Dates.aujourdhui();
+  const dernier = liste[liste.length - 1];
+  const parPeriode = new Map(periodes.map((p) => [p.f.id, p]));
+  const nomMois = (m) => { const [a, mo] = m.split('-').map(Number); return new Date(a, mo - 1, 1).toLocaleDateString('fr-BE', { month: 'long', year: 'numeric' }); };
+  return `<div class="titre-ligne"><h3>Râtelier</h3>${peut ? `<button class="lien" data-action="foin" data-prairie="${pr.id}">+ Râtelier rempli</button>` : ''}</div>
+    ${dernier ? `<p>Dernier remplissage : <strong>${Dates.court(dernier.date)}</strong> <span class="gris">(${Dates.relatif(dernier.date)})</span> · ${texteFoin(dernier)} · ${kg(kgFoin(dernier))}</p>` : '<p class="vide">Aucun remplissage noté.</p>'}
+    ${recent ? `<div class="conso">
+      <div><span class="gris petit">Prairie</span><strong>≈ ${kgJ(recent.parJour)}</strong><span class="gris petit">par jour</span></div>
+      <div><span class="gris petit">Par cheval</span><strong>${recent.parCheval ? '≈ ' + kgJ(recent.parCheval) : '—'}</strong><span class="gris petit">par jour${nb ? `<br>(${recent.arrives.length ? (Math.round(recent.nbMoyen * 10) / 10).toLocaleString('fr-BE') + ' chevaux en moyenne' : nb + ' chevaux'})` : ''}</span></div>
+      <div><span class="gris petit">Sur 30 jours</span><strong>≈ ${kg(recent.parJour * 30)}</strong><span class="gris petit">pour la prairie</span></div>
+    </div>
+    <p class="gris petit">Moyenne du ${Dates.court(recent.du)} au ${Dates.court(recent.au)} (${recent.jours} jours, ${kg(recent.total)}). Calcul approximatif : on suppose que le râtelier est vide à chaque remplissage, en comptant jour par jour les chevaux présents dans la prairie (arrivées, changements de prairie, stages et cliniques compris).${recent.arrives.length ? ` Présent${recent.arrives.length > 1 ? 's' : ''} seulement une partie de la période (arrivée, changement de prairie, stage ou clinique) : ${recent.arrives.map(h).join(', ')}.` : ''} Petits ballots comptés à ${POIDS_BALLOT} kg, sauf autre poids encodé.${horsFoin.length ? ` Pas compté${horsFoin.length > 1 ? 's' : ''} : ${horsFoin.map(h).join(', ')} (mange très peu au râtelier).` : ''}${recent.fond ? ` <strong>Sur cette période, le fond du râtelier a été donné ${recent.fond} fois à d'autres chevaux (non pesé) : la consommation réelle de la prairie est un peu plus basse.</strong>` : ''}</p>`
+    : liste.length === 1 ? '<p class="gris petit">La consommation se calculera dès le prochain remplissage.</p>' : ''}
+    ${liste.length ? `<details class="details-foin"><summary>Tous les remplissages (${liste.length})</summary>
+      ${liste.slice().reverse().map((f) => { const p = parPeriode.get(f.id); return `<div class="journal">
+        <span class="date">${Dates.court(f.date)}</span>
+        <span>${texteFoin(f)} · <strong>${kg(kgFoin(f))}</strong>${p ? `<br><span class="gris">a duré ${p.jours} jour${p.jours > 1 ? 's' : ''} · ≈ ${kgJ(p.parJour)}/jour${p.parCheval ? ` · ${kgJ(p.parCheval)}/cheval` : ''}${p.fond ? '<br>🔁 fond donné à d\'autres chevaux' : ''}</span>` : f.date <= auj ? '<br><span class="gris">en cours</span>' : ''}${f.remarque ? `<br><span class="gris">${h(f.remarque)}</span>` : ''}</span>
+        ${peut ? `<button class="lien-x" data-action="foin" data-prairie="${pr.id}" data-id="${f.id}">✏️</button>` : ''}</div>`; }).join('')}
+      <h4>Par mois</h4>
+      ${Object.keys(mois).sort().reverse().map((m) => `<div class="journal"><span class="date">${nomMois(m)}</span><span>${kg(mois[m])} mis au râtelier</span></div>`).join('')}
+    </details>` : ''}`;
+}
+
+// Onglet Foin : une carte par prairie à râtelier, avec un résumé commun en tête.
+function vueFoin() {
+  const prs = prairiesTriees().filter((p) => p.foin);
+  if (!prs.length) return '<p class="vide">Aucune prairie avec râtelier.</p>';
+  const consos = prs.map((p) => ({ p, c: consoFoin(p.id) }));
+  const avecMoyenne = consos.filter((x) => x.c.recent);
+  const totalJour = avecMoyenne.reduce((s, x) => s + x.c.recent.parJour, 0);
+  const resume = avecMoyenne.length ? `<section class="carte"><h2>En résumé</h2>
+    ${avecMoyenne.map((x) => `<div class="journal"><span>${h(x.p.nom)}</span><span class="droite">≈ ${kgJ(x.c.recent.parJour)}/jour${x.c.recent.parCheval ? `<br><span class="gris petit">≈ ${kgJ(x.c.recent.parCheval)} par cheval</span>` : ''}</span></div>`).join('')}
+    ${avecMoyenne.length > 1 ? `<div class="journal"><strong>Ensemble</strong><span class="droite"><strong>≈ ${kgJ(totalJour)}/jour</strong><br><span class="gris petit">≈ ${kg(totalJour * 30)} par mois</span></span></div>` : ''}
+  </section>` : '';
+  return resume + consos.map(({ p }) => `<section class="carte"><h2>${h(p.nom)}</h2>${carteFoin(p)}</section>`).join('');
+}
+
+// Absence d'un cheval (stage, clinique…) : jours COMPLETS d'absence (départ à midi et retour l'après-midi = jours entre les deux)
+function formAbsenceCheval(chevalId, id) {
+  const c = E().chevaux.find((x) => x.id === chevalId);
+  const a = id ? E().absences_chevaux.find((x) => x.id === id) : { debut: Dates.aujourdhui(), fin: Dates.aujourdhui() };
+  ouvrirModal(`Absence de ${c.nom}`, `
+    <p class="gris petit">Ne compter que les jours complets d'absence. Ex. : départ le 19 à midi, retour le 23 l'après-midi = du 19 au 22 (4 jours).</p>
+    ${champDate('debut', "Premier jour d'absence", a.debut, true)}
+    ${champDate('fin', "Dernier jour d'absence", a.fin, true)}
+    <p class="gris petit" id="nb-jours"></p>
+    ${champTexte('motif', 'Motif', a.motif, 'Stage, clinique…')}`,
+  async (fd) => {
+    const ligne = { cheval_id: chevalId, debut: fd.get('debut'), fin: fd.get('fin'), motif: (fd.get('motif') || '').trim() || null };
+    if (ligne.fin < ligne.debut) { alert('Le dernier jour est avant le premier.'); return false; }
+    if (id) ligne.id = id;
+    await ecrire('pr_absences_chevaux', ligne, `a noté une absence de ${c.nom} du ${Dates.court(ligne.debut)} au ${Dates.court(ligne.fin)}${ligne.motif ? ' (' + ligne.motif + ')' : ''}`);
+  }, {
+    pasDeFocus: true,
+    apres: (corps) => {
+      const maj = () => { const d = corps.querySelector('[name=debut]').value, f = corps.querySelector('[name=fin]').value; corps.querySelector('#nb-jours').textContent = d && f && f >= d ? `= ${Dates.ecart(d, f) + 1} jour(s) d'absence` : ''; };
+      corps.querySelectorAll('input[type=date]').forEach((i) => i.addEventListener('input', maj)); maj();
+    },
+    ...(id ? { supprimer: () => effacer('pr_absences_chevaux', id, `a supprimé une absence de ${c.nom}`), confirmation: 'Supprimer cette absence ?' } : {}),
+  });
+}
+
+function formFoin(prairieId, id) {
+  const pr = prairie(prairieId);
+  const f = id ? E().foin.find((x) => x.id === id) : { date: Dates.aujourdhui(), carrees: 0, rondes: 0, ballots: 0, poids_ballot: POIDS_BALLOT };
+  const nb = (nom, lib, val, aide) => `<label>${lib} ${aide ? `<span class="gris">${aide}</span>` : ''}<input type="number" name="${nom}" min="0" step="0.5" inputmode="decimal" value="${Number(val) || 0}"></label>`;
+  ouvrirModal(`Râtelier : ${pr.nom}`, `
+    ${champDate('date', 'Rempli le', f.date, true)}
+    ${nb('carrees', 'Grandes balles carrées', f.carrees, '(350 kg)')}
+    ${nb('rondes', 'Balles rondes', f.rondes, '(350 kg)')}
+    ${nb('ballots', 'Petits ballots', f.ballots, '(11 à 15 kg)')}
+    <label>Poids d'un petit ballot (kg)<input type="number" name="poids_ballot" min="5" max="40" step="0.5" inputmode="decimal" value="${Number(f.poids_ballot) || POIDS_BALLOT}"></label>
+    <label class="coche"><input type="checkbox" name="fond_donne" ${f.fond_donne ? 'checked' : ''}> Avant ce remplissage, le fond du râtelier a été donné à d'autres chevaux (ex. : prairie 3)</label>
+    ${champTexte('remarque', 'Remarque', f.remarque, 'Ex. : foin de 2e coupe, balle entamée…')}
+    <p class="gris petit" id="total-foin"></p>`,
+  async (fd) => {
+    const ligne = {
+      prairie_id: prairieId, date: fd.get('date'),
+      carrees: Number(fd.get('carrees')) || 0, rondes: Number(fd.get('rondes')) || 0, ballots: Number(fd.get('ballots')) || 0,
+      poids_balle: POIDS_BALLE, poids_ballot: Number(fd.get('poids_ballot')) || POIDS_BALLOT,
+      fond_donne: fd.get('fond_donne') === 'on',
+      remarque: (fd.get('remarque') || '').trim() || null, auteur_id: S.moi,
+    };
+    if (!kgFoin(ligne)) { alert('Indique au moins une balle ou un ballot.'); return false; }
+    if (id) ligne.id = id;
+    await ecrire('pr_foin', ligne, `${id ? 'a modifié un remplissage' : 'a rempli le râtelier'} de ${pr.nom} (${Dates.court(ligne.date)}) : ${texteFoin(ligne)}, ${kg(kgFoin(ligne))}`);
+  }, {
+    pasDeFocus: true,
+    apres: (corps) => {
+      const val = (n) => corps.querySelector(`[name=${n}]`).value;
+      const maj = () => { corps.querySelector('#total-foin').textContent = `Total : ${kg(kgFoin({ carrees: val('carrees'), rondes: val('rondes'), ballots: val('ballots'), poids_ballot: val('poids_ballot') }))}`; };
+      corps.querySelectorAll('input').forEach((i) => i.addEventListener('input', maj)); maj();
+    },
+    ...(id ? { supprimer: () => effacer('pr_foin', id, `a supprimé un remplissage du râtelier de ${pr.nom} (${Dates.court(f.date)})`), confirmation: 'Supprimer ce remplissage ?' } : {}),
+  });
+}
+
+// Panier : mettre (date de début) ou enlever (date de fin) ; chaque période est gardée d'année en année.
+function formPanier(chevalId) {
+  const c = E().chevaux.find((x) => x.id === chevalId);
+  const ouverte = E().paniers.find((x) => x.cheval_id === c.id && !x.fin);
+  if (ouverte) {
+    ouvrirModal(`Enlever le panier : ${c.nom}`, `<p>Panier mis le ${Dates.court(ouverte.debut)}.</p>
+      ${champDate('fin', 'Panier enlevé le', Dates.aujourdhui(), true)}`,
+    async (fd) => {
+      if (fd.get('fin') < ouverte.debut) { alert('La date est avant la mise du panier.'); return false; }
+      await ecrire('pr_paniers', { id: ouverte.id, fin: fd.get('fin') }, `a enlevé le panier de ${c.nom} le ${Dates.court(fd.get('fin'))}`);
+    }, { pasDeFocus: true, texteValider: 'Enlever le panier' });
+  } else {
+    ouvrirModal(`Mettre le panier : ${c.nom}`, `
+      ${champDate('debut', 'Panier mis le', Dates.aujourdhui(), true)}
+      ${champTexte('remarque', 'Remarque', '', 'Facultatif')}`,
+    async (fd) => {
+      await ecrire('pr_paniers', { cheval_id: c.id, debut: fd.get('debut'), fin: null, remarque: fd.get('remarque') },
+        `a mis le panier à ${c.nom} le ${Dates.court(fd.get('debut'))}`);
+    }, { pasDeFocus: true, texteValider: 'Mettre le panier' });
+  }
+}
+
+function formPeriodePanier(id) {
+  const p = E().paniers.find((x) => x.id === id);
+  const c = E().chevaux.find((x) => x.id === p.cheval_id);
+  ouvrirModal(`Panier de ${c.nom}`, `<div class="deux-col">
+    ${champDate('debut', 'Mis le', p.debut, true)}${champDate('fin', 'Enlevé le (vide = encore mis)', p.fin)}</div>
+    ${champTexte('remarque', 'Remarque', p.remarque, 'Facultatif')}`,
+  async (fd) => {
+    if (fd.get('fin') && fd.get('fin') < fd.get('debut')) { alert('La date de fin est avant la date de début.'); return false; }
+    await ecrire('pr_paniers', { id, debut: fd.get('debut'), fin: fd.get('fin') || null, remarque: fd.get('remarque') },
+      `a modifié une période de panier de ${c.nom}`);
+  }, { pasDeFocus: true, supprimer: () => effacer('pr_paniers', id, `a supprimé une période de panier de ${c.nom}`), confirmation: 'Supprimer cette période de panier ?' });
+}
+
+function champDelai(nom, jours, defaut) {
+  let val = '', unite = 'mois';
+  if (jours !== '' && jours !== undefined && jours !== null) {
+    const j = Number(jours);
+    if (j === 0) { val = 0; unite = 'jours'; }
+    else if (j % 7 === 0 && j < 140) { val = j / 7; unite = 'semaines'; }
+    else if (Math.abs(j * 12 / 365 - Math.round(j * 12 / 365)) < 0.05) { val = Math.round(j * 12 / 365); unite = 'mois'; }
+    else { val = j; unite = 'jours'; }
+  }
+  return `<span class="delai"><input type="number" min="0" name="${nom}" value="${val}" placeholder="${defaut || ''}">
+    <select name="${nom}_u">${['jours', 'semaines', 'mois'].map((u) => `<option ${u === unite ? 'selected' : ''}>${u}</option>`).join('')}</select></span>`;
+}
+function lireDelai(fd, nom) {
+  const v = fd.get(nom);
+  if (v === '' || v === null) return null;
+  const n = Number(v), u = fd.get(nom + '_u');
+  return u === 'semaines' ? n * 7 : u === 'mois' ? Math.round(n * 365 / 12) : n;
+}
+
+function formDelais(chevalId) {
+  const c = E().chevaux.find((x) => x.id === chevalId);
+  ouvrirModal(`Délais pour ${c.nom}`, `<p class="gris petit">Laisser vide = réglage habituel (indiqué en gris). Mettre 0 = pas de rappel automatique pour ${h(c.nom)} : on te demande après chaque soin. Un délai (ex. 7 semaines pour le parage) = rappel automatique.</p>
+    ${typesActifs().map((t) => `<label>${h(t.nom)} <span class="gris">(habituel : ${Delais.texte(t.delai_jours)})</span>${champDelai('d_' + t.id, (c.delais || {})[t.id], '')}</label>`).join('')}`,
+  async (fd) => {
+    const delais = {};
+    typesActifs().forEach((t) => { const d = lireDelai(fd, 'd_' + t.id); if (d !== null) delais[t.id] = d; });
+    await ecrire('pr_chevaux', { id: c.id, delais }, `a modifié les délais de soins de ${c.nom}`);
+  }, { pasDeFocus: true });
+}
+
+function formCheval(chevalId) {
+  const c = chevalId ? E().chevaux.find((x) => x.id === chevalId) : { delais: {} };
+  const props = chevalId ? proprios(c.id).map((p) => p.id) : [];
+  ouvrirModal(chevalId ? `Fiche de ${c.nom}` : 'Nouveau cheval', `
+    ${champTexte('nom', 'Nom', c.nom)}
+    <label>Prairie<select name="prairie_id"><option value="">—</option>${prairiesTriees().map((p) => `<option value="${p.id}" ${p.id === c.prairie_id ? 'selected' : ''}>${h(p.nom)}</option>`).join('')}</select></label>
+    ${champDate('depuis_prairie', 'Dans cette prairie depuis le <span class="gris">(sert au calcul du foin)</span>', chevalId ? ((sejours(c.id).slice(-1)[0] || {}).depuis || '') : '')}
+    <div class="groupe-coches"><strong>Proprio(s)</strong>${E().personnes.filter((p) => p.role !== 'gerante' || props.includes(p.id) || true).sort((a, b) => a.prenom.localeCompare(b.prenom))
+      .map((p) => `<label class="coche"><input type="checkbox" name="proprios" value="${p.id}" ${props.includes(p.id) ? 'checked' : ''}> ${h(p.prenom)}</label>`).join('')}</div>
+    <div class="deux-col">${champTexte('race', 'Race', c.race)}${champTexte('robe', 'Robe', c.robe)}
+    ${champTexte('sexe', 'Sexe', c.sexe, 'Hongre, jument…')}${champTexte('naissance', 'Naissance', c.naissance, 'Année ou date')}
+    ${champTexte('puce', 'N° de puce', c.puce)}${champTexte('passeport', 'Passeport', c.passeport)}</div>
+    ${champDate('arrivee', 'Arrivée à l\'écurie', c.arrivee)}
+    ${peutGerer() ? `<label class="coche"><input type="checkbox" name="hors_foin" ${c.hors_foin ? 'checked' : ''}> Ne compte pas dans le calcul du foin <span class="gris">(ex. : shetland qui mange à peine au râtelier ; choix de la gérante)</span></label>` : ''}
+    ${champZone('sante', 'Santé', c.sante, 'Allergies, traitements en cours, antécédents…')}
+    ${champZone('ration', 'Ration et compléments', c.ration, 'Ex. : CMV 60 g/jour…')}
+    ${champZone('contacts', 'Contacts', c.contacts, 'Véto, maréchal, dentiste, ostéo…')}
+    ${champZone('remarques', 'Remarques', c.remarques)}`,
+  async (fd) => {
+    const nom = (fd.get('nom') || '').trim();
+    if (!nom) { alert('Il faut un nom.'); return false; }
+    const ligne = { nom, prairie_id: fd.get('prairie_id') || null, arrivee: fd.get('arrivee') || null };
+    if (peutGerer()) ligne.hors_foin = fd.get('hors_foin') === 'on'; // la proprio ne voit pas la case : on garde la valeur
+    ['race', 'robe', 'sexe', 'naissance', 'puce', 'passeport', 'sante', 'ration', 'contacts', 'remarques'].forEach((k) => { ligne[k] = fd.get(k); });
+    if (chevalId) ligne.id = chevalId;
+    const ancienne = chevalId ? prairie(c.prairie_id) : null;
+    const nouvelle = prairie(ligne.prairie_id);
+    let action = chevalId ? `a modifié la fiche de ${nom}` : `a ajouté le cheval ${nom}`;
+    if (chevalId && c.prairie_id !== ligne.prairie_id) action += ` (prairie : ${ancienne ? ancienne.nom : '—'} → ${nouvelle ? nouvelle.nom : '—'})`;
+    const dep = fd.get('depuis_prairie') || null;
+    if (chevalId && c.prairie_id !== ligne.prairie_id && dep) action += ` le ${Dates.court(dep)}`;
+    const res = await ecrire('pr_chevaux', ligne, action);
+    // historique des prairies (pour le foin)
+    const l = sejours(res.id), der = l[l.length - 1];
+    if (!chevalId) {
+      if (ligne.prairie_id) await ecrire('pr_sejours', { cheval_id: res.id, prairie_id: ligne.prairie_id, depuis: dep || ligne.arrivee || null }, '');
+    } else if (c.prairie_id !== ligne.prairie_id) {
+      if (!l.length && c.prairie_id) await ecrire('pr_sejours', { cheval_id: res.id, prairie_id: c.prairie_id, depuis: null }, '');
+      if (ligne.prairie_id) await ecrire('pr_sejours', { cheval_id: res.id, prairie_id: ligne.prairie_id, depuis: dep || Dates.aujourdhui() }, '');
+    } else if (ligne.prairie_id && dep && (!der || der.depuis !== dep)) {
+      if (der && der.prairie_id === ligne.prairie_id) await ecrire('pr_sejours', { id: der.id, depuis: dep }, '');
+      else await ecrire('pr_sejours', { cheval_id: res.id, prairie_id: ligne.prairie_id, depuis: dep }, '');
+    }
+    const voulus = fd.getAll('proprios');
+    for (const l of E().liens.filter((x) => x.cheval_id === res.id && !voulus.includes(x.personne_id))) await effacer('pr_chevaux_personnes', l.id, '');
+    for (const pid of voulus.filter((p) => !props.includes(p))) await ecrire('pr_chevaux_personnes', { cheval_id: res.id, personne_id: pid }, '');
+    if (!chevalId) { S.chevalId = res.id; S.vue = 'fiche'; }
+  }, {
+    apres: (corps) => {
+      const sel = corps.querySelector('[name=prairie_id]'), dep = corps.querySelector('[name=depuis_prairie]');
+      sel.addEventListener('change', () => { if (chevalId) dep.value = sel.value === c.prairie_id ? ((sejours(c.id).slice(-1)[0] || {}).depuis || '') : Dates.aujourdhui(); });
+    },
+  });
+}
+
+function formParcelle(id) {
+  const p = E().parcelles.find((x) => x.id === id);
+  const pr = prairie(p.prairie_id);
+  const historique = E().etats_parcelles.filter((x) => x.parcelle_id === p.id)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.cree_le.localeCompare(a.cree_le));
+  const blocHistorique = `<h3>Historique</h3>${historique.length ? historique.map((x) => {
+    const qui = personne(x.auteur_id);
+    const debut = x.etat ? `<i class="carre e-${x.etat}"></i> <strong>${Dates.court(x.date)}</strong> : ${ETATS[x.etat] || x.etat}${x.motif ? ` · ${h(x.motif)}` : ''}`
+      : `📝 <strong>${Dates.court(x.date)}</strong> : ${h(x.motif)}`;
+    return `<div class="hist">${debut}${qui ? ` <span class="gris">(${h(qui.prenom)})</span>` : ''}</div>`;
+  }).join('') : '<p class="vide">Pas encore d\'historique.</p>'}`;
+  if (!peutModifierParcelle(p)) {
+    ouvrirModal(p.nom, `<p>${pr ? h(pr.nom) : ''}</p><p><strong>${ETATS[p.etat]}</strong>${p.depuis ? ' depuis le ' + Dates.court(p.depuis) : ''}</p>
+      ${p.prevue ? `<p>Changement prévu le ${Dates.court(p.prevue)}</p>` : ''}${p.motif ? `<p>${h(p.motif)}</p>` : ''}
+      <p class="gris petit">Seules la gérante et les proprios qui ont un cheval dans cette prairie peuvent changer son état.</p>${blocHistorique}`, null);
+    return;
+  }
+  ouvrirModal(`${p.nom}`, `
+    <div class="radios">${Object.entries(ETATS).map(([k, v]) => `<label class="radio e-${k}"><input type="radio" name="etat" value="${k}" ${p.etat === k ? 'checked' : ''}> ${v}</label>`).join('')}</div>
+    ${champDate('depuis', 'Depuis le', p.depuis)}
+    ${champDate('prevue', 'Prochain changement prévu le (facultatif)', p.prevue)}
+    ${champTexte('motif', 'Motif', p.motif, 'Ex. : hiver, trop mouillé, fauche…')}
+    ${champZone('note', 'Ajouter une note (sans changer l\'état)', '', 'Nature du sol, mauvaises herbes, herbe haute, trous…')}
+    ${peutGerer() ? `<hr>${champTexte('nom', 'Nom de la parcelle', p.nom)}
+      <label>Prairie<select name="prairie_id">${prairiesTriees().map((x) => `<option value="${x.id}" ${x.id === p.prairie_id ? 'selected' : ''}>${h(x.nom)}</option>`).join('')}</select></label>` : ''}
+    ${blocHistorique}`,
+  async (fd) => {
+    const etat = fd.get('etat');
+    const ligne = { id: p.id, etat, depuis: fd.get('depuis') || (etat !== p.etat ? Dates.aujourdhui() : null), prevue: fd.get('prevue') || null, motif: fd.get('motif') };
+    if (peutGerer()) { ligne.nom = fd.get('nom') || p.nom; ligne.prairie_id = fd.get('prairie_id'); }
+    const change = etat !== p.etat;
+    const action = change ? `a passé la parcelle ${ligne.nom || p.nom} en « ${ETATS[etat]} »` : `a modifié la parcelle ${ligne.nom || p.nom}`;
+    // ne réécrire la parcelle que si quelque chose a changé (une simple note ne la touche pas)
+    const modifie = Object.keys(ligne).some((k) => (ligne[k] || null) !== (p[k] || null));
+    if (modifie) await ecrire('pr_parcelles', ligne, action);
+    if (change || (ligne.depuis && ligne.depuis !== p.depuis)) {
+      await ecrire('pr_parcelles_etats', { parcelle_id: p.id, etat, date: ligne.depuis || Dates.aujourdhui(), motif: ligne.motif, auteur_id: S.moi }, '');
+    }
+    const note = (fd.get('note') || '').trim();
+    if (note) {
+      await ecrire('pr_parcelles_etats', { parcelle_id: p.id, etat: null, date: Dates.aujourdhui(), motif: note, auteur_id: S.moi },
+        `a noté sur la parcelle ${ligne.nom || p.nom} : ${note}`);
+    }
+  }, {
+    pasDeFocus: true,
+    apres: (corps) => corps.querySelectorAll('input[name=etat]').forEach((r) => r.addEventListener('change', () => {
+      corps.querySelector('input[name=depuis]').value = Dates.aujourdhui();
+    })),
+  });
+}
+
+function formAbsence(id) {
+  const a = id ? E().absences.find((x) => x.id === id) : { personne_id: S.moi };
+  const choix = estGerante()
+    ? `<label>Qui ?<select name="personne_id">${E().personnes.slice().sort((x, y) => x.prenom.localeCompare(y.prenom)).map((p) => `<option value="${p.id}" ${p.id === a.personne_id ? 'selected' : ''}>${h(p.prenom)}</option>`).join('')}</select></label>`
+    : '';
+  ouvrirModal(id ? 'Modifier l\'absence' : 'Nouvelle absence', `${choix}
+    <div class="deux-col">${champDate('debut', 'Du', a.debut, true)}${champDate('fin', 'Au (inclus)', a.fin, true)}</div>
+    ${champTexte('remarque', 'Remarque', a.remarque, 'Facultatif')}`,
+  async (fd) => {
+    if (fd.get('fin') < fd.get('debut')) { alert('La date de fin est avant la date de début.'); return false; }
+    const pid = fd.get('personne_id') || a.personne_id;
+    const ligne = { personne_id: pid, debut: fd.get('debut'), fin: fd.get('fin'), remarque: fd.get('remarque') };
+    if (id) ligne.id = id;
+    await ecrire('pr_absences', ligne, `a ${id ? 'modifié' : 'ajouté'} une absence de ${personne(pid).prenom} du ${Dates.court(ligne.debut)} au ${Dates.court(ligne.fin)}`);
+  }, id ? { supprimer: () => effacer('pr_absences', id, `a supprimé une absence de ${personne(a.personne_id).prenom}`), confirmation: 'Supprimer cette absence ?' } : {});
+}
+
+function formPersonne(id) {
+  const p = id ? personne(id) : { role: 'proprio' };
+  ouvrirModal(id ? p.prenom : 'Nouvelle personne', `
+    ${champTexte('prenom', 'Prénom', p.prenom)}
+    <label>Rôle<select name="role"><option value="proprio" ${p.role === 'proprio' ? 'selected' : ''}>Propriétaire</option><option value="gerante" ${p.role === 'gerante' ? 'selected' : ''}>Gérante</option></select></label>
+    <label class="coche"><input type="checkbox" name="peut_parcelles" ${p.peut_parcelles ? 'checked' : ''}> Peut ouvrir et fermer les parcelles</label>
+    <label class="coche"><input type="checkbox" name="admin" ${p.admin ? 'checked' : ''}> Administratrice (gère les personnes, les chevaux et les soins)</label>`,
+  async (fd) => {
+    const prenom = (fd.get('prenom') || '').trim();
+    if (!prenom) { alert('Il faut un prénom.'); return false; }
+    const ligne = { prenom, role: fd.get('role'), peut_parcelles: fd.get('peut_parcelles') === 'on', admin: fd.get('admin') === 'on' };
+    if (id) ligne.id = id;
+    if (id === S.moi && !ligne.admin) { alert('Tu ne peux pas retirer tes propres droits d\'administratrice.'); return false; }
+    await ecrire('pr_personnes', ligne, id ? `a modifié la personne ${prenom}` : `a ajouté ${prenom}`);
+  }, id && id !== S.moi ? { supprimer: () => effacer('pr_personnes', id, `a retiré ${p.prenom}`), confirmation: `Retirer ${p.prenom} de l'appli ? Ses absences seront supprimées.` } : {});
+}
+
+function formType(id) {
+  const t = id ? E().types.find((x) => x.id === id) : { delai_jours: 365, rappel_jours: 30, actif: true };
+  ouvrirModal(id ? t.nom : 'Nouveau type de soin', `
+    ${champTexte('nom', 'Nom', t.nom)}
+    <label>Rappel automatique tous les <span class="gris">(0 = au cas par cas : la proprio choisit après chaque soin)</span>${champDelai('delai', t.delai_jours)}</label>
+    <label>Rappel combien de jours avant ?<input type="number" min="0" name="rappel_jours" value="${t.rappel_jours}"></label>
+    <label>Marge avant « en retard » (jours)<input type="number" min="0" name="marge_jours" value="${t.marge_jours || 0}"></label>
+    <label class="coche"><input type="checkbox" name="actif" ${t.actif !== false ? 'checked' : ''}> Actif</label>`,
+  async (fd) => {
+    const nom = (fd.get('nom') || '').trim();
+    if (!nom) { alert('Il faut un nom.'); return false; }
+    const delai = lireDelai(fd, 'delai');
+    const ligne = { nom, delai_jours: delai === null ? 0 : delai, rappel_jours: Number(fd.get('rappel_jours')) || 0, marge_jours: Number(fd.get('marge_jours')) || 0, actif: fd.get('actif') === 'on' };
+    if (id) ligne.id = id; else ligne.ordre = E().types.length;
+    await ecrire('pr_types_soin', ligne, id ? `a modifié le type de soin ${nom}` : `a ajouté le type de soin ${nom}`);
+  });
+}
+
+// ------------------------------------------------------------------ événements
+function brancher() {
+  const c = $('#contenu');
+  c.querySelectorAll('[data-cheval]').forEach((el) => el.addEventListener('click', () => aller('fiche', el.dataset.cheval)));
+  c.querySelectorAll('[data-vue]').forEach((el) => el.addEventListener('click', () => aller(el.dataset.vue)));
+  c.querySelectorAll('[data-parcelle]').forEach((el) => el.addEventListener('click', () => formParcelle(el.dataset.parcelle)));
+  const fi = c.querySelector('#form-info');
+  if (fi) fi.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const texte = new FormData(fi).get('texte').trim();
+    if (!texte) return;
+    await ecrire('pr_infos', { auteur_id: S.moi, texte }, `a publié : « ${texte.slice(0, 60)}${texte.length > 60 ? '…' : ''} »`);
+    rendre();
+  });
+  c.querySelectorAll('[data-action]').forEach((el) => el.addEventListener('click', async (ev) => {
+    ev.stopPropagation(); // un bouton dans une alerte ne doit pas ouvrir la fiche
+    const id = el.dataset.id;
+    const act = el.dataset.action;
+    const ch = id ? E().chevaux.find((x) => x.id === id) : null;
+    try {
+      switch (act) {
+        case 'voir-mes': S.voirTous = false; rendre(); break;
+        case 'voir-tous': S.voirTous = true; rendre(); break;
+        case 'passage': formSoin(null); break;
+        case 'soin': formSoin(id); break;
+        case 'rdv': formRdv(id); break;
+        case 'periode-panier': formPeriodePanier(id); break;
+        case 'journal': formJournal(el.dataset.prairie, id); break;
+        case 'foin': formFoin(el.dataset.prairie, id); break;
+        case 'absence-cheval': formAbsenceCheval(el.dataset.chevalId, id); break;
+        case 'modifier-soin': formEvenement('pr_soins', id); break;
+        case 'modifier-rdv': formEvenement('pr_rdv', id); break;
+        case 'suite': {
+          const v = el.dataset.valeur;
+          if (v === 'date') {
+            ouvrirModal('Rappel à une date précise', champDate('date', 'Me rappeler le', '', true),
+              async (fd) => { await choisirSuite(id, fd.get('date')); });
+          } else { await choisirSuite(id, v); rendre(); }
+          break;
+        }
+        case 'confirmer': {
+          const r = E().rdv.find((x) => x.id === id);
+          if (r) { await confirmerRdv(r); rendre(); }
+          break;
+        }
+        case 'confirmer-tout': {
+          const passes = alertes(S.voirTous ? chevauxActifs() : mesChevaux()).filter((a) => a.e.statut === 'rdv-passe');
+          if (!confirm(`Noter comme faits les ${passes.length} rendez-vous passés ?`)) break;
+          for (const a of passes) await confirmerRdv(a.e.rdv);
+          rendre();
+          break;
+        }
+        case 'panier': formPanier(id); break;
+        case 'delais': formDelais(id); break;
+        case 'modifier-cheval': formCheval(id); break;
+        case 'nouveau-cheval': formCheval(null); break;
+        case 'absence': formAbsence(id); break;
+        case 'personne': formPersonne(id); break;
+        case 'type': formType(id); break;
+        case 'pro': formPro(id); break;
+        case 'mois': {
+          const [a, m] = S.mois.split('-').map(Number);
+          const d = new Date(a, m - 1 + Number(el.dataset.sens), 1);
+          S.mois = Dates.versTexte(d).slice(0, 7); rendre(); break;
+        }
+        case 'suppr-info':
+          if (confirm('Supprimer ce message ?')) { await effacer('pr_infos', id, 'a supprimé un message'); rendre(); }
+          break;
+        case 'suppr-soin': {
+          const s = E().soins.find((x) => x.id === id);
+          const cv = E().chevaux.find((x) => x.id === s.cheval_id);
+          if (confirm('Supprimer ce soin du carnet ?')) { await effacer('pr_soins', id, `a supprimé : ${nomT(s.type_id)} de ${cv.nom} du ${Dates.court(s.date)}`); rendre(); }
+          break;
+        }
+        case 'suppr-rdv': {
+          const r = E().rdv.find((x) => x.id === id);
+          const cv = E().chevaux.find((x) => x.id === r.cheval_id);
+          if (confirm('Supprimer ce rendez-vous ?')) { await effacer('pr_rdv', id, `a annulé le RDV ${nomT(r.type_id)} de ${cv.nom} du ${Dates.court(r.date)}`); rendre(); }
+          break;
+        }
+        case 'suppr-cheval':
+          if (confirm(`Retirer ${ch.nom} de l'appli ? Tout son carnet de soins sera effacé.`)) {
+            await effacer('pr_chevaux', id, `a retiré le cheval ${ch.nom}`); aller('chevaux');
+          }
+          break;
+        case 'changer': S.moi = ''; localStorage.removeItem('prairies_moi'); rendre(); break;
+        case 'reinit-demo':
+          if (confirm('Effacer tout ce que tu as encodé dans la démo ?')) { Donnees.reinitialiserDemo(); await Donnees.charger(S.code); rendre(); }
+          break;
+        default: break;
+      }
+    } catch (e) { /* message déjà affiché */ }
+  }));
+}
+
+// ------------------------------------------------------------------ connexion
+function ecranCode(message) {
+  $('#appli').hidden = true;
+  $('#ecran-connexion').hidden = false;
+  $('#connexion-corps').innerHTML = `
+    <p>Entre le code commun de l'écurie.</p>
+    <form id="form-code"><input name="code" type="password" autocomplete="current-password" placeholder="Code" required>
+    <button class="btn">Entrer</button></form>
+    ${message ? `<p class="erreur">${h(message)}</p>` : ''}
+    ${Donnees.DEMO ? '<p class="gris petit">Mode démonstration : le code est « demo ».</p>' : ''}`;
+  $('#form-code').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const code = new FormData(ev.target).get('code');
+    try {
+      if (!(await Donnees.verifierCode(code))) return ecranCode('Code incorrect.');
+      S.code = code; localStorage.setItem('prairies_code', code);
+      await demarrer();
+    } catch (e) { ecranCode('Connexion impossible : ' + e.message); }
+  });
+}
+
+function ecranChoixNom() {
+  $('#appli').hidden = true;
+  $('#ecran-connexion').hidden = false;
+  $('#connexion-corps').innerHTML = `<p>Qui es-tu ?</p><div class="choix-noms">${E().personnes.filter((p) => p.actif !== false)
+    .sort((a, b) => a.prenom.localeCompare(b.prenom)).map((p) => `<button class="btn nom" data-p="${p.id}" style="border-color:${couleur(p)}">${h(p.prenom)}</button>`).join('')}</div>`;
+  $('#connexion-corps').querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => {
+    S.moi = b.dataset.p; localStorage.setItem('prairies_moi', S.moi);
+    S.vue = 'accueil'; rendre();
+  }));
+}
+
+async function demarrer() {
+  try { await Donnees.charger(S.code); }
+  catch (e) {
+    if (/code/i.test(e.message)) { localStorage.removeItem('prairies_code'); return ecranCode('Le code a changé : entre le nouveau code.'); }
+    return ecranCode('Connexion impossible : ' + e.message);
+  }
+  rendre();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  $('#nav').addEventListener('click', (ev) => { const b = ev.target.closest('button[data-vue]'); if (b) aller(b.dataset.vue); });
+  $('#cloche').addEventListener('click', () => { S.voirTous = false; aller('accueil'); });
+  $('#modal-annuler').addEventListener('click', fermerModal);
+  $('#modal').addEventListener('click', (ev) => { if (ev.target.id === 'modal') fermerModal(); });
+  $('#modal-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if (!validerModal) return fermerModal();
+    const bouton = $('#modal-valider');
+    bouton.disabled = true;
+    try {
+      const ok = await validerModal(new FormData(ev.target));
+      if (ok !== false) { fermerModal(); rendre(); }
+    } catch (e) { /* message déjà affiché */ }
+    bouton.disabled = false;
+  });
+  // relire les données quand on revient sur l'appli (modifs des autres)
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible' || !S.code || !$('#modal').hidden || Donnees.DEMO) return;
+    try { await Donnees.charger(S.code); rendre(); } catch (e) { /* on garde l'affichage */ }
+  });
+  if (S.code) demarrer(); else ecranCode();
+});

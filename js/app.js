@@ -369,7 +369,9 @@ function carteRepos(parcelles) {
     .sort((a, b) => a.depuis.localeCompare(b.depuis));
   const ouvertes = parcelles.filter((p) => p.etat === 'ouverte' && p.depuis && p.depuis <= auj)
     .sort((a, b) => a.depuis.localeCompare(b.depuis));
-  if (!fermees.length && !ouvertes.length) return '';
+  if (!fermees.length && !ouvertes.length) return `<section class="carte"><h2>Rotation des parcelles</h2>
+    <p class="vide">Aucune parcelle n'a encore de date. Touche une parcelle sur le plan et indique « Depuis le » pour commencer le suivi.</p>
+  </section>`;
   const ligne = (p, quoi) => `<div class="journal"><span>${h(p.nom)} <span class="gris petit">${h((prairie(p.prairie_id) || {}).nom || '')}</span></span><span class="droite"><strong>${Dates.ecart(p.depuis, auj)} j</strong> <span class="gris petit">${quoi}</span></span></div>`;
   return `<section class="carte"><h2>Rotation des parcelles</h2>
     ${fermees.length ? `<h3>Au repos, les plus reposées d'abord</h3>${fermees.map((p) => ligne(p, 'de repos')).join('')}` : ''}

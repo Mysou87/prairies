@@ -72,9 +72,12 @@ Deno.serve(async (req) => {
     if (error) throw error;
     return data ?? [];
   };
+  // tables récentes : si elles n'existent pas encore (mise à jour SQL pas lancée), on continue sans elles
+  const lireSiExiste = async (table: string) => { try { return await lire(table); } catch (_e) { return []; } };
   const [chevaux, liens, rdv, types, personnes, soins] = await Promise.all(
     ['pr_chevaux', 'pr_chevaux_personnes', 'pr_rdv', 'pr_types_soin', 'pr_personnes', 'pr_soins'].map(lire),
   );
+  const [cures, elecs] = await Promise.all(['pr_cures', 'pr_electrificateurs'].map(lireSiExiste));
 
   const moi = personnes.find((x) => x.id === personneId);
   const tous = !moi || moi.role === 'gerante' || u.searchParams.get('tous') === '1';
@@ -122,6 +125,43 @@ Deno.serve(async (req) => {
         `💉 Prendre RDV : ${t.nom} (${c.nom})`, `Échéance le ${echeance.split('-').reverse().join('/')} (dernier le ${dernier.split('-').reverse().join('/')}).`));
     });
   });
+
+  // 4. cures : début de cure (regroupé par produit et par jour) + rappel « à replanifier » 2 semaines avant pour les cures répétées
+  const meme = (a: string, b: string) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  const ajouterMois = (d: string, n: number) => {
+    const [a, m, j] = d.split('-').map(Number);
+    const x = new Date(Date.UTC(a, m - 1 + n, 1, 12));
+    const fin = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 0, 12)).getUTCDate();
+    x.setUTCDate(Math.min(j, fin));
+    return x.toISOString().slice(0, 10);
+  };
+  const mesCures = cures.filter((x) => mesIds.has(x.cheval_id));
+  const debuts = new Map<string, { produit: string; debut: string; fin: string; chevaux: string[]; remarque: string }>();
+  mesCures.filter((x) => x.debut >= depuis).forEach((x) => {
+    const cle = `${String(x.produit).trim().toLowerCase()}|${x.debut}`;
+    const g = debuts.get(cle) || { produit: String(x.produit).trim(), debut: x.debut, fin: x.fin, chevaux: [], remarque: x.remarque || '' };
+    g.chevaux.push(nomC(x.cheval_id));
+    debuts.set(cle, g);
+  });
+  debuts.forEach((g, cle) => {
+    evts.push(evenement(`cure-${cle.replace(/[^\w-]/g, '')}-${personneId || 'tous'}`, g.debut,
+      `💊 Cure ${g.produit} : ${g.chevaux.sort().join(', ')}`, `Du ${g.debut.split('-').reverse().join('/')} au ${g.fin.split('-').reverse().join('/')}.${g.remarque ? ' ' + g.remarque : ''}`));
+  });
+  mesCures.filter((x) => Number(x.tous_les_mois) > 0).forEach((x) => {
+    if (cures.some((y) => y.id !== x.id && y.cheval_id === x.cheval_id && meme(y.produit, x.produit) && y.debut > x.debut)) return;
+    const quand = ajouterMois(x.debut, Number(x.tous_les_mois));
+    const rappel = ajouter(quand, -14);
+    evts.push(evenement(`recure-${x.id}`, rappel < auj ? auj : rappel,
+      `💊 Replanifier la cure ${x.produit} (${nomC(x.cheval_id)})`, `À refaire vers le ${quand.split('-').reverse().join('/')}.`));
+  });
+
+  // 5. électrificateurs à changer (seulement dans l'agenda « tous les chevaux » : gérante)
+  if (tous) {
+    elecs.filter((x) => x.dernier && Number(x.tous_les_jours)).forEach((x) => {
+      const quand = ajouter(x.dernier, Number(x.tous_les_jours));
+      evts.push(evenement(`elec-${x.id}-${x.dernier}`, quand < auj ? auj : quand, `🔋 Changer : ${x.nom}`, 'Électrificateur à changer (appli Prairies).'));
+    });
+  }
 
   const nom = tous ? 'Prairies' : `Prairies – ${moi?.prenom ?? ''}`;
   const corps = [

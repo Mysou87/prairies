@@ -20,18 +20,37 @@ const PLAN = {
     '551,156 545,180 535,200 525,250 495,285',             // couloir central sud-nord, rejoint le couloir devant les « Nord »
     '743,150 725,300 688,482',
   ],
-  // zones qui ne sont pas des parcelles
+  // zones qui ne sont pas des parcelles (dessinées SOUS les parcelles) ; etiq = [x, y, angle, taille] ; sansNom = pas d'étiquette
   zones: [
+    // couloirs toujours ouverts : le fond de la prairie, autour des parcelles
+    { nom: 'Couloir', forme: '258,118 697,530 518,722 62,315', classe: 'zone-couloir', etiq: [295, 507, 43, 11] },
+    { nom: 'Couloir extérieur', forme: '778,88 885,72 900,200 905,545 860,565 712,515 760,305 775,150', classe: 'zone-couloir', etiq: [889, 300, 88, 10] },
+    { nom: 'Couloir intérieur', forme: '756,365 877,367 875,456 864,458 871,509 861,516 722,463 730,453', classe: 'zone-couloir-int', etiq: [816, 372, 0, 8] },
+    { nom: 'Entrée, foin', forme: '150,226 185,259 160,285 125,252', classe: 'zone-interdite', etiq: [155, 256, -45, 7] },
     { nom: 'Piste', forme: '265,105 352,25 385,38 372,62 302,135' },
     // jonction des couloirs près de la piste, avec le râtelier à foin : toujours ouverte
     { nom: 'Râtelier', forme: '308,141 344,108 366,114 354,134 328,153', classe: 'zone-ratelier' },
+  ],
+  // petits éléments dessinés PAR-DESSUS les parcelles (pas cliquables) : abris, râteliers, fumier…
+  decors: [
+    { nom: 'Abri', forme: '268,133 281,146 273,155 259,142', classe: 'deco-abri', etiq: [262, 152, 0, 7] },
+    { nom: '', forme: '281,146 295,158 286,167 273,155', classe: 'deco-stabilise' },
+    { nom: 'Fumier', forme: '258,182 271,195 249,216 236,204', classe: 'deco-fumier', etiq: [238, 196, -45, 7] },
+    { nom: 'Poulailler', forme: '282,205 295,217 285,227 272,215', classe: 'deco-poulailler', etiq: [300, 230, 0, 7] },
+    { nom: '', cercle: [177, 229, 6], classe: 'zone-ratelier' },             // râtelier rond
+    { nom: '', forme: '257,125 264,132 257,139 250,132', classe: 'zone-ratelier' }, // râtelier carré
+    { nom: 'Abris', forme: '865,458 897,459 896,504 873,505', classe: 'deco-abri', etiq: [884, 482, 0, 7] },
   ],
   reperes: [
     { texte: 'Abreuvoir', x: 688, y: 482, tx: 700, ty: 530 },
   ],
   prairies: [
+    // prairie 1 : couloir extérieur (tout le tour) et couloir intérieur (autour de « Est bas ») = zones toujours ouvertes
     { nom: 'Prairie 1 (Est)', ordre: 1, parcelles: [
-      { nom: 'Est (entière)', forme: '778,88 885,72 900,200 905,545 860,565 712,515 760,305 775,150' },
+      { nom: 'Est haut', forme: '797,94 878,88 875,237 783,237' },
+      { nom: 'Est milieu', forme: '783,240 875,240 872,364 760,364' },
+      { nom: 'Est bas', forme: '766,379 865,380 863,447 852,449 858,496 739,458', etiq: [810, 425, 0, 12] },
+      { nom: 'Est sud', forme: '723,467 861,519 877,534 859,558 764,560 718,534 715,490', etiq: [790, 530, 0, 12] },
     ]},
     { nom: 'Prairie 2 (Centre)', ordre: 2, foin: true, parcelles: [
       { nom: 'Nord 1', forme: '392,42 470,80 455,115 378,85' },
@@ -50,7 +69,14 @@ const PLAN = {
       { nom: 'Bande sud-ouest 2', forme: '470,306 490,290 702,495 685,511', etiq: [587, 401, 42, 10] },
     ]},
     { nom: 'Prairie 3 (Sud)', ordre: 3, foin: true, parcelles: [
-      { nom: 'Sud (entière)', forme: '62,315 258,118 697,530 518,722' },
+      // 4 grandes parcelles au centre, bande orange le long du côté nord-est, piste en herbe et zone des râteliers côté route
+      { nom: 'Sud bleue', forme: '277,193 336,248 197,388 138,333', etiq: [237, 290, -45, 12] },
+      { nom: 'Sud ardoise', forme: '336,248 423,330 284,470 197,388', etiq: [310, 359, -45, 12] },
+      { nom: 'Sud violette', forme: '423,330 521,422 382,562 284,470', etiq: [402, 446, -45, 12] },
+      { nom: 'Sud rouge', forme: '521,422 604,500 465,640 382,562', etiq: [493, 531, -45, 12] },
+      { nom: 'Bande orange', forme: '296,157 647,486 636,497 285,168', etiq: [466, 327, 43, 8] },
+      { nom: 'Piste en herbe', forme: '125,252 164,289 102,351 63,314', etiq: [114, 302, -45, 9] },
+      { nom: 'Zone des râteliers', forme: '243,133 272,160 179,253 150,226', etiq: [211, 193, -45, 9] },
     ]},
   ],
 };

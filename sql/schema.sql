@@ -175,6 +175,46 @@ create table if not exists pr_foin (
   cree_le      timestamptz not null default now()
 );
 
+-- cures (CMV, bardane, drainage…) : un produit pour un cheval, du… au… ; à refaire tous les N mois (vide = pas de répétition)
+create table if not exists pr_cures (
+  id         uuid primary key default gen_random_uuid(),
+  cheval_id  uuid not null references pr_chevaux(id) on delete cascade,
+  produit    text not null,
+  debut      date not null,
+  fin        date not null,
+  tous_les_mois int check (tous_les_mois > 0),
+  remarque   text,
+  auteur_id  uuid,
+  cree_le    timestamptz not null default now()
+);
+
+-- si la table a été créée avec l'ancienne version (choix « chaque année / 6 mois ») : nouvelle colonne libre
+alter table pr_cures add column if not exists tous_les_mois int;
+
+-- électrificateurs : à changer tous les N jours
+create table if not exists pr_electrificateurs (
+  id             uuid primary key default gen_random_uuid(),
+  nom            text not null,
+  prairie_id     uuid references pr_prairies(id) on delete set null,
+  tous_les_jours int  not null default 21,
+  dernier        date,
+  remarque       text,
+  cree_le        timestamptz not null default now()
+);
+
+-- choses à réparer : épingle sur le plan (x, y en coordonnées du plan) ; repare_le vide = encore à faire
+create table if not exists pr_reparations (
+  id         uuid primary key default gen_random_uuid(),
+  prairie_id uuid references pr_prairies(id) on delete set null,
+  x          numeric,
+  y          numeric,
+  texte      text not null,
+  date       date not null,
+  repare_le  date,
+  auteur_id  uuid,
+  cree_le    timestamptz not null default now()
+);
+
 -- périodes de panier (24 h/24) : fin vide = panier encore mis
 create table if not exists pr_paniers (
   id        uuid primary key default gen_random_uuid(),
@@ -221,7 +261,7 @@ create table if not exists pr_historique (
 -- Aucune policy : la clé anon ne lit ni n'écrit rien directement.
 do $$ declare t text; begin
   foreach t in array array['pr_config','pr_personnes','pr_prairies','pr_chevaux','pr_chevaux_personnes',
-    'pr_types_soin','pr_soins','pr_rdv','pr_parcelles','pr_parcelles_etats','pr_prairies_journal','pr_foin','pr_sejours','pr_absences_chevaux','pr_notes_chevaux','pr_paniers',
+    'pr_types_soin','pr_soins','pr_rdv','pr_parcelles','pr_parcelles_etats','pr_prairies_journal','pr_foin','pr_sejours','pr_absences_chevaux','pr_notes_chevaux','pr_cures','pr_electrificateurs','pr_reparations','pr_paniers',
     'pr_absences','pr_infos','pr_pros','pr_historique'] loop
     execute format('alter table %I enable row level security', t);
     execute format('revoke all on %I from anon, authenticated', t);
@@ -264,6 +304,9 @@ begin
     'sejours',   (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from pr_sejours t),
     'absences_chevaux', (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from pr_absences_chevaux t),
     'notes_chevaux', (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from pr_notes_chevaux t),
+    'cures',     (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from pr_cures t),
+    'electrificateurs', (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from pr_electrificateurs t),
+    'reparations', (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from pr_reparations t),
     'agenda_jeton', (select valeur from pr_config where cle = 'agenda'),
     'paniers',   (select coalesce(jsonb_agg(to_jsonb(t) order by t.debut desc), '[]') from pr_paniers t),
     'pros',      (select coalesce(jsonb_agg(to_jsonb(t) order by t.categorie, t.nom), '[]') from pr_pros t),
@@ -278,7 +321,7 @@ create or replace function pr_table_permise(p_table text) returns void
 language plpgsql as $$
 begin
   if p_table not in ('pr_personnes','pr_prairies','pr_chevaux','pr_chevaux_personnes','pr_types_soin',
-                     'pr_soins','pr_rdv','pr_parcelles','pr_parcelles_etats','pr_prairies_journal','pr_foin','pr_sejours','pr_absences_chevaux','pr_notes_chevaux','pr_paniers','pr_absences',
+                     'pr_soins','pr_rdv','pr_parcelles','pr_parcelles_etats','pr_prairies_journal','pr_foin','pr_sejours','pr_absences_chevaux','pr_notes_chevaux','pr_cures','pr_electrificateurs','pr_reparations','pr_paniers','pr_absences',
                      'pr_infos','pr_pros') then
     raise exception 'Table non autorisée : %', p_table;
   end if;
@@ -344,7 +387,8 @@ grant execute on function pr_verifier_code(text), pr_lire_tout(text),
 -- la fonction « agenda » (Edge Function, clé service_role, côté serveur) lit les tables en direct :
 -- sans l'option « exposer automatiquement », service_role n'a aucun droit sur les tables → il faut le donner
 grant usage on schema public to service_role;
-grant select on pr_config, pr_chevaux, pr_chevaux_personnes, pr_rdv, pr_types_soin, pr_personnes, pr_soins to service_role;
+grant select on pr_config, pr_chevaux, pr_chevaux_personnes, pr_rdv, pr_types_soin, pr_personnes, pr_soins,
+  pr_cures, pr_electrificateurs to service_role;
 
 -- ---------------------------------------------------------------------
 -- Données de départ

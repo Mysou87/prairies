@@ -11,7 +11,7 @@ const TYPES_INITIAUX = [
 
 const PLAN = {
   viewBox: '50 15 870 715',
-  // couloirs (équipistes) où les chevaux circulent toute l'année : décor, pas des parcelles
+  // équipistes où les chevaux circulent toute l'année : décor, pas des parcelles
   chemins: [
     '375,89 352,111',                                      // couloir devant la piste → zone du râtelier
     '375,89 452,114 527,154 600,160 680,150 770,140',      // entre les « Nord » et Centre clair / Bleue
@@ -22,10 +22,10 @@ const PLAN = {
   ],
   // zones qui ne sont pas des parcelles (dessinées SOUS les parcelles) ; etiq = [x, y, angle, taille] ; sansNom = pas d'étiquette
   zones: [
-    // couloirs toujours ouverts : le fond de la prairie, autour des parcelles
-    { nom: 'Couloir', forme: '258,118 697,530 518,722 62,315', classe: 'zone-couloir', etiq: [295, 507, 43, 11] },
-    { nom: 'Couloir extérieur', forme: '778,88 885,72 900,200 905,545 860,565 712,515 760,305 775,150', classe: 'zone-couloir', etiq: [889, 300, 88, 10] },
-    { nom: 'Couloir intérieur', forme: '756,365 877,367 875,456 864,458 871,509 861,516 722,463 730,453', classe: 'zone-couloir-int', etiq: [816, 372, 0, 8] },
+    // équipistes toujours ouvertes : le fond de la prairie, autour des parcelles
+    { nom: 'Équipiste', forme: '258,118 697,530 518,722 62,315', classe: 'zone-couloir', etiq: [295, 507, 43, 11] },
+    { nom: 'Équipiste extérieure', forme: '778,88 885,72 900,200 905,545 860,565 712,515 760,305 775,150', classe: 'zone-couloir', etiq: [889, 300, 88, 10] },
+    { nom: 'Équipiste intérieure', forme: '756,365 877,367 875,456 864,458 871,509 861,516 722,463 730,453', classe: 'zone-couloir-int', etiq: [816, 372, 0, 8] },
     { nom: 'Entrée, foin', forme: '150,226 185,259 160,285 125,252', classe: 'zone-interdite', etiq: [155, 256, -45, 7] },
     { nom: 'Piste', forme: '265,105 352,25 385,38 372,62 302,135' },
     // jonction des couloirs près de la piste, avec le râtelier à foin : toujours ouverte
@@ -33,16 +33,17 @@ const PLAN = {
   ],
   // petits éléments dessinés PAR-DESSUS les parcelles (pas cliquables) : abris, râteliers, fumier…
   decors: [
-    { nom: 'Abri', forme: '268,133 281,146 273,155 259,142', classe: 'deco-abri', etiq: [262, 152, 0, 7] },
+    { nom: 'Abri', forme: '281,159 296,173 281,188 266,174', classe: 'deco-abri', etiq: [300, 186, 0, 7] },
     { nom: '', forme: '281,146 295,158 286,167 273,155', classe: 'deco-stabilise' },
-    { nom: 'Fumier', forme: '258,182 271,195 249,216 236,204', classe: 'deco-fumier', etiq: [238, 196, -45, 7] },
+    { nom: 'Fumier', forme: '243,142 263,160 245,178 225,160', classe: 'deco-fumier', etiq: [244, 160, -45, 7] },
     { nom: 'Poulailler', forme: '282,205 295,217 285,227 272,215', classe: 'deco-poulailler', etiq: [300, 230, 0, 7] },
     { nom: '', cercle: [177, 229, 6], classe: 'zone-ratelier' },             // râtelier rond
     { nom: '', forme: '257,125 264,132 257,139 250,132', classe: 'zone-ratelier' }, // râtelier carré
-    { nom: 'Abris', forme: '865,458 897,459 896,504 873,505', classe: 'deco-abri', etiq: [884, 482, 0, 7] },
+    { nom: 'Abri', forme: '846,546 868,546 868,557 846,557', classe: 'deco-abri', etiq: [857, 540, 0, 7] },  // contre la clôture sud
   ],
   reperes: [
-    { texte: 'Abreuvoir', x: 688, y: 482, tx: 700, ty: 530 },
+    { texte: 'Abreuvoir', x: 688, y: 482, tx: 700, ty: 486 },   // prairie 2
+    { texte: 'Abreuvoir', x: 648, y: 524, tx: 590, ty: 546 },   // prairie 3, en vis-à-vis
   ],
   prairies: [
     // prairie 1 : couloir extérieur (tout le tour) et couloir intérieur (autour de « Est bas ») = zones toujours ouvertes
@@ -76,7 +77,7 @@ const PLAN = {
       { nom: 'Sud rouge', forme: '521,422 604,500 465,640 382,562', etiq: [493, 531, -45, 12] },
       { nom: 'Bande orange', forme: '296,157 647,486 636,497 285,168', etiq: [466, 327, 43, 8] },
       { nom: 'Piste en herbe', forme: '125,252 164,289 102,351 63,314', etiq: [114, 302, -45, 9] },
-      { nom: 'Zone des râteliers', forme: '243,133 272,160 179,253 150,226', etiq: [211, 193, -45, 9] },
+      { nom: 'Zone des râteliers', forme: '243,133 272,160 179,253 150,226', etiq: [209, 194, -45, 7.5] },
     ]},
   ],
 };

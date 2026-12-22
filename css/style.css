@@ -195,11 +195,11 @@ a.btn { display: inline-block; text-decoration: none; margin: .2rem 0 .5rem; }
 .plan.placer { cursor: crosshair; outline: 3px dashed #b91c1c; outline-offset: -3px; }
 .consigne-placer { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; border-radius: 8px; padding: .5rem .7rem; font-weight: 600; }
 .en-retard { color: #b91c1c; font-weight: 600; }
-/* plan : couloirs, zone interdite, petits éléments (abris, fumier, poulailler) */
-.zone.zone-couloir { fill: #efe2b4; stroke: #e0c97a; stroke-width: 1.5; }
+/* plan : équipistes, zone interdite, petits éléments (abris, fumier, poulailler) */
+.zone.zone-couloir { fill: #f7dcae; stroke: #f0b965; stroke-width: 1.5; }
 .zone.zone-couloir-int { fill: #f3a93b; stroke: #fff; stroke-width: 1; opacity: .85; }
 .zone.zone-interdite { fill: #fff3b0; stroke: #c9a227; stroke-width: 1.2; stroke-dasharray: 4 3; }
-.legende i.zone-couloir { background: #efe2b4; border: 1px solid #e0c97a; }
+
 .legende i.zone-interdite { background: #fff3b0; border: 1px dashed #c9a227; }
 .deco { stroke: #fff; stroke-width: 1.2; pointer-events: none; }
 .deco.zone-ratelier { fill: #f6c46b; stroke: #6b3e00; }
@@ -208,3 +208,10 @@ a.btn { display: inline-block; text-decoration: none; margin: .2rem 0 .5rem; }
 .deco-fumier { fill: #b45f1f; }
 .deco-poulailler { fill: #dc2626; }
 .etiq-zone.deco-abri, .etiq-zone.deco-fumier, .etiq-zone.deco-poulailler, .etiq-zone.zone-interdite, .etiq-zone.zone-couloir-int { fill: #3b2a14; font-weight: 600; paint-order: stroke; stroke: rgba(255,255,255,.85); stroke-width: 2.5px; }
+/* cartes repliables (prairies) */
+details.pliable > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; flex-wrap: wrap; gap: .2rem .6rem; position: relative; padding-right: 1.6rem; }
+details.pliable > summary::-webkit-details-marker { display: none; }
+details.pliable > summary h2 { margin: 0; }
+details.pliable > summary::after { content: '▾'; position: absolute; right: .1rem; top: .1rem; font-size: 1.1rem; color: var(--gris); transition: transform .2s; }
+details.pliable[open] > summary::after { transform: rotate(180deg); }
+details.pliable[open] > summary { margin-bottom: .6rem; }

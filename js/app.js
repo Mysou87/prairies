@@ -506,6 +506,8 @@ function carteRepos(parcelles) {
     <p class="gris petit">Compté à partir de la date du dernier changement d'état. Les parcelles sans date (fermées avant l'appli) n'apparaissent pas.</p>
   </section>`;
 }
+// prairies dépliées dans l'onglet Prairies (gardé pendant la session)
+const prairiesOuvertes = () => { try { return JSON.parse(sessionStorage.getItem('prairies_plis') || '[]'); } catch (e) { return []; } };
 function vuePrairies() {
   const parcelles = E().parcelles.slice().sort((a, b) => a.ordre - b.ordre);
   const svg = `<svg class="plan${S.placer ? ' placer' : ''}" viewBox="${PLAN.viewBox}" role="img" aria-label="Plan des prairies">
@@ -529,7 +531,7 @@ function vuePrairies() {
   </svg>`;
   const rep = reparationsOuvertes();
   let html = `<section class="carte"><h2>Plan</h2><div class="cadre-plan">${svg}</div>
-    <div class="legende"><span><i class="e-ouverte"></i>Ouverte</span><span><i class="e-fermee"></i>Fermée</span><span><i class="i-chemin"></i>Équipistes</span><span><i class="zone-ratelier"></i>Râtelier (toujours ouvert)</span><span><i class="zone-couloir"></i>Couloir (toujours ouvert)</span><span><i class="zone-interdite"></i>Pas d'accès chevaux</span></div>
+    <div class="legende"><span><i class="e-ouverte"></i>Ouverte</span><span><i class="e-fermee"></i>Fermée</span><span><i class="i-chemin"></i>Équipistes (toujours ouvertes)</span><span><i class="zone-ratelier"></i>Râtelier (toujours ouvert)</span><span><i class="zone-interdite"></i>Pas d'accès chevaux</span></div>
     <p class="gris petit">Touche une parcelle pour voir son historique ou changer son état (proprios des chevaux de cette prairie et gérante). Sur téléphone, fais glisser le plan sur le côté.</p>
     ${S.placer ? `<p class="consigne-placer">👆 Touche l'endroit à réparer sur le plan. <button class="lien" data-action="annuler-placer">Annuler</button></p>`
       : '<button class="btn secondaire" data-action="placer-reparation">🔧 Signaler un truc à réparer</button>'}
@@ -541,10 +543,13 @@ function vuePrairies() {
   prairiesTriees().forEach((pr) => {
     const pa = parcelles.filter((p) => p.prairie_id === pr.id);
     const ch = chevauxActifs().filter((c) => c.prairie_id === pr.id);
-    html += `<section class="carte"><h2>${h(pr.nom)}</h2>
+    const nbOuv = pa.filter((p) => p.etat === 'ouverte').length;
+    // carte repliable : fermée par défaut, on garde en mémoire celles qu'on a ouvertes
+    html += `<details class="carte pliable" data-pli="${pr.id}" ${prairiesOuvertes().includes(pr.id) ? 'open' : ''}>
+      <summary><h2>${h(pr.nom)}</h2><span class="gris petit">${ch.length} cheva${ch.length > 1 ? 'ux' : 'l'} · ${nbOuv ? `${nbOuv} parcelle${nbOuv > 1 ? 's' : ''} ouverte${nbOuv > 1 ? 's' : ''} sur ${pa.length}` : `${pa.length > 1 ? 'toutes fermées' : 'fermée'}`}</span></summary>
       ${pa.map((p) => `<button class="ligne-parcelle" data-parcelle="${p.id}"><i class="e-${p.etat}"></i><strong>${h(p.nom)}</strong>
         <span>${ETATS[p.etat]}${p.depuis ? ' depuis le ' + Dates.court(p.depuis) + dureeEtat(p) : ''}${p.prevue ? ` · changement prévu le ${Dates.court(p.prevue)}` : ''}${p.motif ? ` · ${h(p.motif)}` : ''}</span></button>`).join('')}
-      <div class="titre-ligne"><h3>Journal</h3>${peutJournal(pr.id) ? `<span><button class="lien" data-action="gel" data-prairie="${pr.id}">🧊 Abreuvoir gelé</button> · <button class="lien" data-action="journal" data-prairie="${pr.id}">+ Noter</button></span>` : ''}</div>
+      <div class="titre-ligne"><h3>Journal</h3><span><button class="lien" data-action="gel" data-prairie="${pr.id}">🧊 Abreuvoir gelé</button>${peutJournal(pr.id) ? ` · <button class="lien" data-action="journal" data-prairie="${pr.id}">+ Noter</button>` : ''}</span></div>
       ${E().journal_prairies.filter((j) => j.prairie_id === pr.id).sort((a, b) => b.date.localeCompare(a.date)).map((j) => `<div class="journal">
         <span class="date">${Dates.court(j.date)}</span><span>${h(j.texte)}</span>
         ${peutJournal(pr.id) ? `<button class="lien-x" data-action="journal" data-prairie="${pr.id}" data-id="${j.id}">✏️</button>` : ''}</div>`).join('') || '<p class="vide">Rien de noté.</p>'}
@@ -552,7 +557,7 @@ function vuePrairies() {
       ${ch.map((c) => `<div class="ligne-panier"><span>${h(c.nom)}</span>
         ${peutModifierCheval(c) ? `<button class="panier-btn ${panierActuel(c.id) ? 'on' : ''}" data-action="panier" data-id="${c.id}">${textePanier(c.id)}</button>`
           : `<span class="panier-btn ${panierActuel(c.id) ? 'on' : ''}">${textePanier(c.id)}</span>`}</div>`).join('') || '<p class="vide">Aucun cheval.</p>'}
-    </section>`;
+    </details>`;
   });
   return html;
 }
@@ -1434,6 +1439,11 @@ function brancher() {
   c.querySelectorAll('[data-cheval]').forEach((el) => el.addEventListener('click', () => aller('fiche', el.dataset.cheval)));
   c.querySelectorAll('[data-vue]').forEach((el) => el.addEventListener('click', () => aller(el.dataset.vue)));
   c.querySelectorAll('[data-parcelle]').forEach((el) => el.addEventListener('click', () => formParcelle(el.dataset.parcelle)));
+  c.querySelectorAll('details[data-pli]').forEach((d) => d.addEventListener('toggle', () => {
+    const l = prairiesOuvertes().filter((x) => x !== d.dataset.pli);
+    if (d.open) l.push(d.dataset.pli);
+    sessionStorage.setItem('prairies_plis', JSON.stringify(l));
+  }));
   // mode « signaler un truc à réparer » : le prochain toucher sur le plan place l'épingle (capture : avant les parcelles)
   const plan = c.querySelector('svg.plan.placer');
   if (plan) plan.addEventListener('click', (ev) => {

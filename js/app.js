@@ -537,9 +537,12 @@ function vuePrairies() {
       : '<button class="btn secondaire" data-action="placer-reparation">🔧 Signaler un truc à réparer</button>'}
     ${rep.length ? '<h3>À réparer</h3>' + rep.map(ligneReparation).join('') : ''}</section>`;
   html += carteRepos(parcelles);
-  html += `<section class="carte"><div class="titre-ligne"><h2>🔋 Électrificateurs</h2>${peutGerer() ? '<button class="lien" data-action="electrif">+ Ajouter</button>' : ''}</div>
+  const nbElec = electrificateurs().length, nbElecAF = elecAFaire().length;
+  html += `<details class="carte pliable" data-pli="elec" ${prairiesOuvertes().includes('elec') ? 'open' : ''}>
+    <summary><h2>🔋 Électrificateurs</h2><span class="gris petit">${nbElec ? `${nbElec} noté${nbElec > 1 ? 's' : ''}` : 'aucun noté'}${nbElecAF ? ` · <strong class="en-retard">${nbElecAF} à changer</strong>` : ''}</span></summary>
+    ${peutGerer() ? '<p><button class="lien" data-action="electrif">+ Ajouter un électrificateur</button></p>' : ''}
     ${electrificateurs().map((x) => ligneElec(x, true)).join('') || '<p class="vide">Aucun électrificateur noté.</p>'}
-    <p class="gris petit">Coche « Changé ? » le jour où tu le changes : l'appli prévient sur l'accueil quand le prochain approche.</p></section>`;
+    <p class="gris petit">Coche « Changé ? » le jour où tu le changes : l'appli prévient sur l'accueil quand le prochain approche.</p></details>`;
   prairiesTriees().forEach((pr) => {
     const pa = parcelles.filter((p) => p.prairie_id === pr.id);
     const ch = chevauxActifs().filter((c) => c.prairie_id === pr.id);

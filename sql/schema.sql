@@ -215,6 +215,66 @@ create table if not exists pr_reparations (
   cree_le    timestamptz not null default now()
 );
 
+-- suivi du travail (réservé aux proprios du cheval, activé cheval par cheval)
+alter table pr_chevaux add column if not exists travail boolean not null default false;
+-- catégories d'objectifs ; mode = étapes par défaut (pied, cheval, balade, vocal, duo_pied, duo_cheval, tricks : voir ETAPES_TRAVAIL dans js/app.js) ; cheval_id vide = commune à tous
+create table if not exists pr_travail_categories (
+  id        uuid primary key default gen_random_uuid(),
+  nom       text not null,
+  mode      text not null default 'pied' check (mode in ('pied','cheval','balade','vocal','duo_pied','duo_cheval','tricks')),
+  ordre     int  not null default 0,
+  cheval_id uuid references pr_chevaux(id) on delete cascade,
+  cree_le   timestamptz not null default now()
+);
+-- objectifs / exercices d'une catégorie ; cheval_id vide = commun à tous
+create table if not exists pr_travail_objectifs (
+  id           uuid primary key default gen_random_uuid(),
+  categorie_id uuid not null references pr_travail_categories(id) on delete cascade,
+  nom          text not null,
+  ordre        int  not null default 0,
+  cheval_id    uuid references pr_chevaux(id) on delete cascade,
+  cree_le      timestamptz not null default now()
+);
+-- level (1-4, vide = sans level), jeu (Amitié, Porc-épic…), étapes à pied / à cheval (vide = celles de la catégorie)
+alter table pr_travail_objectifs add column if not exists niveau int check (niveau between 1 and 4);
+alter table pr_travail_objectifs add column if not exists jeu text;
+alter table pr_travail_objectifs add column if not exists mode text;
+-- étapes « balade » (ajoutées le 23/12/2026) : on remplace les anciennes contraintes
+alter table pr_travail_categories drop constraint if exists pr_travail_categories_mode_check;
+alter table pr_travail_categories add constraint pr_travail_categories_mode_check check (mode in ('pied','cheval','balade','vocal','duo_pied','duo_cheval','tricks'));
+alter table pr_travail_objectifs drop constraint if exists pr_travail_objectifs_mode_check;
+alter table pr_travail_objectifs add constraint pr_travail_objectifs_mode_check check (mode in ('pied','cheval','balade','vocal','duo_pied','duo_cheval','tricks'));
+-- code vocal par défaut (ex. « Back » pour reculer) ; chaque proprio peut le remplacer pour son cheval (pr_travail_codes)
+alter table pr_travail_objectifs add column if not exists code text;
+create table if not exists pr_travail_codes (
+  id          uuid primary key default gen_random_uuid(),
+  cheval_id   uuid not null references pr_chevaux(id) on delete cascade,
+  objectif_id uuid not null references pr_travail_objectifs(id) on delete cascade,
+  code        text not null,
+  cree_le     timestamptz not null default now(),
+  unique (cheval_id, objectif_id)
+);
+-- historique des étapes (0 = pas commencé … 5 au plus, selon les étapes de l'exercice) : la dernière ligne = l'étape actuelle
+create table if not exists pr_travail_etapes (
+  id          uuid primary key default gen_random_uuid(),
+  cheval_id   uuid not null references pr_chevaux(id) on delete cascade,
+  objectif_id uuid not null references pr_travail_objectifs(id) on delete cascade,
+  etape       int  not null check (etape between 0 and 5),
+  date        date not null,
+  cree_le     timestamptz not null default now()
+);
+alter table pr_travail_etapes drop constraint if exists pr_travail_etapes_etape_check;
+alter table pr_travail_etapes add constraint pr_travail_etapes_etape_check check (etape between 0 and 5);
+create table if not exists pr_travail_seances (
+  id        uuid primary key default gen_random_uuid(),
+  cheval_id uuid not null references pr_chevaux(id) on delete cascade,
+  date      date not null,
+  type      text,
+  remarque  text,
+  auteur_id uuid,
+  cree_le   timestamptz not null default now()
+);
+
 -- périodes de panier (24 h/24) : fin vide = panier encore mis
 create table if not exists pr_paniers (
   id        uuid primary key default gen_random_uuid(),
@@ -261,7 +321,7 @@ create table if not exists pr_historique (
 -- Aucune policy : la clé anon ne lit ni n'écrit rien directement.
 do $$ declare t text; begin
   foreach t in array array['pr_config','pr_personnes','pr_prairies','pr_chevaux','pr_chevaux_personnes',
-    'pr_types_soin','pr_soins','pr_rdv','pr_parcelles','pr_parcelles_etats','pr_prairies_journal','pr_foin','pr_sejours','pr_absences_chevaux','pr_notes_chevaux','pr_cures','pr_electrificateurs','pr_reparations','pr_paniers',
+    'pr_types_soin','pr_soins','pr_rdv','pr_parcelles','pr_parcelles_etats','pr_prairies_journal','pr_foin','pr_sejours','pr_absences_chevaux','pr_notes_chevaux','pr_cures','pr_electrificateurs','pr_reparations','pr_travail_categories','pr_travail_objectifs','pr_travail_etapes','pr_travail_seances','pr_travail_codes','pr_paniers',
     'pr_absences','pr_infos','pr_pros','pr_historique'] loop
     execute format('alter table %I enable row level security', t);
     execute format('revoke all on %I from anon, authenticated', t);
@@ -307,6 +367,11 @@ begin
     'cures',     (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from pr_cures t),
     'electrificateurs', (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from pr_electrificateurs t),
     'reparations', (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from pr_reparations t),
+    'travail_categories', (select coalesce(jsonb_agg(to_jsonb(t) order by t.ordre, t.nom), '[]') from pr_travail_categories t),
+    'travail_objectifs', (select coalesce(jsonb_agg(to_jsonb(t) order by t.ordre, t.nom), '[]') from pr_travail_objectifs t),
+    'travail_etapes', (select coalesce(jsonb_agg(to_jsonb(t) order by t.date, t.cree_le), '[]') from pr_travail_etapes t),
+    'travail_seances', (select coalesce(jsonb_agg(to_jsonb(t) order by t.date desc), '[]') from pr_travail_seances t),
+    'travail_codes', (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from pr_travail_codes t),
     'agenda_jeton', (select valeur from pr_config where cle = 'agenda'),
     'paniers',   (select coalesce(jsonb_agg(to_jsonb(t) order by t.debut desc), '[]') from pr_paniers t),
     'pros',      (select coalesce(jsonb_agg(to_jsonb(t) order by t.categorie, t.nom), '[]') from pr_pros t),
@@ -321,7 +386,7 @@ create or replace function pr_table_permise(p_table text) returns void
 language plpgsql as $$
 begin
   if p_table not in ('pr_personnes','pr_prairies','pr_chevaux','pr_chevaux_personnes','pr_types_soin',
-                     'pr_soins','pr_rdv','pr_parcelles','pr_parcelles_etats','pr_prairies_journal','pr_foin','pr_sejours','pr_absences_chevaux','pr_notes_chevaux','pr_cures','pr_electrificateurs','pr_reparations','pr_paniers','pr_absences',
+                     'pr_soins','pr_rdv','pr_parcelles','pr_parcelles_etats','pr_prairies_journal','pr_foin','pr_sejours','pr_absences_chevaux','pr_notes_chevaux','pr_cures','pr_electrificateurs','pr_reparations','pr_travail_categories','pr_travail_objectifs','pr_travail_etapes','pr_travail_seances','pr_travail_codes','pr_paniers','pr_absences',
                      'pr_infos','pr_pros') then
     raise exception 'Table non autorisée : %', p_table;
   end if;

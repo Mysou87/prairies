@@ -2,3 +2,11 @@
 js/donnees-reelles.js
 js/demo.js
 sql/donnees-initiales.sql
+# exercices du suivi du travail (tirés d'un document perso) : seulement dans Supabase
+sql/donnees-travail.sql
+outils/exercices-supplementaires.json
+outils/exercices-parelli.json
+outils/exercices.xlsx
+__pycache__/
+outils/exercices.json
+outils/exercices.bak.xlsx

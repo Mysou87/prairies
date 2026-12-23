@@ -53,8 +53,8 @@ function couleur(p) {
 const absentsLe = (date) => E().absences.filter((a) => a.debut <= date && a.fin >= date).map((a) => personne(a.personne_id)).filter(Boolean);
 
 // ------------------------------------------------------------------ cures (CMV, bardane, drainage…)
-// Une cure = un produit pour un cheval, du… au… ; « à refaire » chaque année ou tous les 6 mois (printemps + automne).
-// espacement : « tous les N mois » (vide = pas de répétition)
+// Une cure = un produit pour un cheval, du… au… ; « à refaire » chaque année ou tous les 6 mois (printemps + automne).
+// espacement : « tous les N mois » (vide = pas de répétition)
 const texteEspacement = (n) => (Number(n) === 12 ? 'chaque année' : Number(n) === 1 ? 'tous les mois' : `tous les ${Number(n)} mois`);
 const ajouterMois = (t, n) => {
   const d = Dates.versDate(t), j = d.getDate();
@@ -114,6 +114,54 @@ function dansPolygone(x, y, forme) {
   return dedans;
 }
 const prairieAuPoint = (x, y) => { const pa = E().parcelles.find((p) => dansPolygone(x, y, p.forme)); return pa ? pa.prairie_id : null; };
+
+// ------------------------------------------------------------------ travail du cheval (proprios seulement)
+// Étape 0 = pas commencé ; chaque bouton = une étape (cumulatif). max = étape « acquis » (comptée dans le bilan).
+// grille = [[titre du groupe, [[n°, texte du bouton, couleur]]]] ; les groupes se partagent la ligne selon leur nombre de boutons.
+const ETAPES_TRAVAIL = {
+  pied: { lib: 'Découverte → acquis', max: 3,
+    grille: [['', [[1, 'en découverte', 'decouv'], [2, 'apprentissage répété', 'repet'], [3, 'acquis', 'mait']]]],
+    noms: ['Pas commencé', 'En découverte', 'En apprentissage répété', 'Acquis'] },
+  cheval: { lib: 'À cheval (avec rênes / sans rênes)', max: 4,
+    grille: [['Avec rênes', [[1, 'découverte', 'decouv'], [2, 'maitrisé', 'mait']]], ['Sans rênes', [[3, 'découverte', 'decouv'], [4, 'maitrisé', 'mait']]]],
+    noms: ['Pas commencé', 'En découverte avec rênes', 'Maitrisé avec rênes', 'En découverte sans rênes', 'Maitrisé sans rênes'] },
+  balade: { lib: 'Balade (de stressé à calme)', max: 3,
+    grille: [['Fait, cheval…', [[1, 'stressé', 'stress'], [2, 'parfois calme', 'decouv'], [3, 'toujours calme', 'mait']]]],
+    noms: ['Pas encore fait', 'Fait, cheval stressé', 'Fait, cheval parfois calme', 'Fait, cheval (presque) toujours calme'] },
+  vocal: { lib: 'Code vocal (avec geste → seul)', max: 2,
+    grille: [['', [[1, 'avec un code gestuel', 'decouv'], [2, 'fonctionne seul', 'mait']]]],
+    noms: ['Pas utilisé', 'En apprentissage, avec un code gestuel', 'Fonctionne seul'] },
+  duo_pied: { lib: 'Duo à pied (longes → liberté)', max: 4,
+    grille: [['', [[1, '2 longes', 'decouv'], [2, '1 longe', 'repet'], [3, 'liberté', 'mait'], [4, 'liberté à distance', 'mait']]]],
+    noms: ['Pas commencé', 'Avec 2 longes', 'Avec 1 longe', '2 chevaux en liberté', 'Liberté à distance'] },
+  duo_cheval: { lib: 'Duo à cheval (rênes, longe → liberté)', max: 5,
+    grille: [['Avec rênes', [[1, 'longe', 'decouv'], [2, 'sans longe', 'repet']]], ['Sans rênes', [[3, 'longe', 'repet'], [4, 'sans longe', 'mait']]], ['Liberté', [[5, 'sans stick', 'mait']]]],
+    noms: ['Pas commencé', 'Avec rênes et longe', 'Avec rênes, sans longe', 'Sans rênes, avec longe', 'Sans rênes ni longe', 'En liberté sans stick'] },
+  tricks: { lib: 'Tricks (au sol puis à cheval)', max: 5,
+    grille: [['', [[1, 'en découverte', 'decouv']]], ['Au sol', [[2, 'répété', 'repet'], [3, 'acquis', 'mait']]], ['À cheval', [[4, 'répété', 'repet'], [5, 'acquis', 'mait']]]],
+    noms: ['Pas commencé', 'En découverte', 'En apprentissage répété au sol', 'Acquis au sol', 'En apprentissage répété à cheval', 'Acquis à cheval'] },
+};
+const TYPES_SEANCE = ['Travail à pied', 'Liberté', 'Freestyle', 'Dressage', 'Balade', 'Undemanding time'];
+// étapes d'un exercice : les siennes, sinon celles de sa catégorie
+const modeObjectif = (o) => o.mode || ((E().travail_categories || []).find((x) => x.id === o.categorie_id) || {}).mode || 'pied';
+const voitTravail = (c) => !!c && !!c.travail && estAMoi(c);
+const parOrdre = (a, b) => (a.ordre || 0) - (b.ordre || 0) || a.nom.localeCompare(b.nom);
+const categoriesTravail = (c) => (E().travail_categories || []).filter((x) => !x.cheval_id || x.cheval_id === c.id).sort(parOrdre);
+const objectifsTravail = (c, catId) => (E().travail_objectifs || []).filter((o) => o.categorie_id === catId && (!o.cheval_id || o.cheval_id === c.id)).sort(parOrdre);
+const historiqueEtapes = (cid, oid) => (E().travail_etapes || []).filter((x) => x.cheval_id === cid && x.objectif_id === oid)
+  .sort((a, b) => a.date.localeCompare(b.date) || String(a.cree_le).localeCompare(String(b.cree_le)));
+const etapeActuelle = (cid, oid) => historiqueEtapes(cid, oid).slice(-1)[0] || null;
+const seancesTravail = (cid) => (E().travail_seances || []).filter((x) => x.cheval_id === cid).sort((a, b) => b.date.localeCompare(a.date) || String(b.cree_le).localeCompare(String(a.cree_le)));
+// commun = géré par l'admin ; perso (pour un seul cheval) = par ses proprios
+const peutModifTravail = (x) => (x.cheval_id ? true : estAdmin());
+// toucher une étape : on y passe ; retoucher l'étape actuelle : on revient à la précédente. Plusieurs changements le même jour = une seule ligne.
+async function changerEtape(c, oid, n) {
+  const cur = etapeActuelle(c.id, oid);
+  const nouvelle = cur && cur.etape === n ? n - 1 : n;
+  const auj = Dates.aujourdhui();
+  if (cur && cur.date === auj) await ecrire('pr_travail_etapes', { id: cur.id, etape: nouvelle }, '');
+  else await ecrire('pr_travail_etapes', { cheval_id: c.id, objectif_id: oid, etape: nouvelle, date: auj }, '');
+}
 
 // ------------------------------------------------------------------ échéances
 // rendez-vous pas encore confirmés (aucun soin du même type noté à cette date ou après)
@@ -237,7 +285,7 @@ function ouvrirModal(titre, corps, valider, options = {}) {
 function fermerModal() { $('#modal').hidden = true; validerModal = null; }
 
 // ------------------------------------------------------------------ navigation
-// « Plus » regroupe Absences, Pros et Réglages (moins consultés) ; on revient au dernier sous-onglet ouvert.
+// « Plus » regroupe Absences, Pros et Réglages (moins consultés) ; on revient au dernier sous-onglet ouvert.
 const SOUS_PLUS = [['absences', '📅 Calendrier'], ['pros', '📞 Pros'], ['plus', '⚙️ Réglages']];
 const estSousPlus = (v) => SOUS_PLUS.some(([k]) => k === v);
 function ongletsPlus() {
@@ -323,7 +371,7 @@ function vueAccueil() {
 }
 
 // Cures de l'accueil : en cours, qui commencent bientôt, à replanifier (cures répétées)
-let REPLANIFS = []; // groupes « à replanifier » de l'affichage en cours (bouton « Planifier »)
+let REPLANIFS = []; // groupes « à replanifier » de l'affichage en cours (bouton « Planifier »)
 function carteCures() {
   const { enCours, aVenir, aReplanifier } = etatCures(S.voirTous ? chevauxActifs() : mesChevaux());
   if (!enCours.length && !aVenir.length && !aReplanifier.length) return '';
@@ -342,7 +390,7 @@ function carteCures() {
   return html + '</section>';
 }
 
-// Électrificateur : une ligne (accueil et onglet Prairies), avec la case « Changé ? »
+// Électrificateur : une ligne (accueil et onglet Prairies), avec la case « Changé ? »
 function ligneElec(x, avecModif) {
   const auj = Dates.aujourdhui();
   const p = prochainElec(x);
@@ -432,8 +480,13 @@ function vueFiche() {
   const nomType = (id) => { const t = E().types.find((x) => x.id === id); return t ? t.nom : '?'; };
   const pan = panierActuel(c.id);
   const periodes = periodesPanier(c.id);
+  const onglet = voitTravail(c) && sessionStorage.getItem('prairies_onglet_cheval') === 'travail' ? 'travail' : 'fiche';
+  const onglets = voitTravail(c) ? `<div class="onglets">${[['fiche', '📋 Fiche'], ['travail', '🏇 Travail']].map(([k, lib]) => `<button class="${onglet === k ? 'on' : ''}" data-action="onglet-cheval" data-onglet="${k}">${lib}</button>`).join('')}</div>` : '';
+  if (onglet === 'travail') return `<button class="retour" data-vue="chevaux">← Tous les chevaux</button>
+    <h2 class="nom-cheval titre-travail">${h(c.nom)}</h2>${onglets}${vueTravail(c)}`;
 
   return `<button class="retour" data-vue="chevaux">← Tous les chevaux</button>
+  ${onglets}
   <section class="carte">
     <h2 class="nom-cheval">${h(c.nom)} ${pan ? '<span class="etiquette s-rdv">🧺 Panier</span>' : ''}</h2>
     <p class="gris">${pr ? h(pr.nom) + texteSejour(c) : 'Sans prairie'} · ${proprios(c.id).map((p) => h(p.prenom)).join(', ') || 'pas de proprio'}</p>
@@ -447,6 +500,7 @@ function vueFiche() {
       <button class="btn secondaire" data-action="cure-cheval" data-cheval-id="${c.id}">💊 Cure</button>
       <button class="btn secondaire" data-action="panier" data-id="${c.id}">🧺 Panier</button>
       <button class="btn secondaire" data-action="modifier-cheval" data-id="${c.id}">✏️ Fiche</button>
+      ${estAMoi(c) && !c.travail ? `<button class="btn secondaire" data-action="activer-travail" data-id="${c.id}">🏇 Suivi du travail</button>` : ''}
     </div>` : '<p class="gris petit">Lecture seule : seules ses proprios et la gérante peuvent modifier cette fiche.</p>'}
   </section>
   <section class="carte"><div class="titre-ligne"><h2>Soins</h2>${modif ? `<button class="lien" data-action="delais" data-id="${c.id}">Régler les délais</button>` : ''}</div>
@@ -476,6 +530,60 @@ function vueFiche() {
       ${modif ? `<button class="lien-x" data-action="absence-cheval" data-cheval-id="${c.id}" data-id="${a.id}">✏️</button>` : ''}</div>`).join('') || '<p class="vide">Aucune absence notée.</p>'}
   </section>
   ${peutGerer() ? `<button class="btn danger" data-action="suppr-cheval" data-id="${c.id}">Retirer ce cheval de l'appli</button>` : ''}`;
+}
+
+// Onglet « Travail » de la fiche : séances + catégories d'objectifs (visible par les proprios du cheval seulement)
+function vueTravail(c) {
+  const seances = seancesTravail(c.id);
+  const mois = Dates.aujourdhui().slice(0, 7);
+  const duMois = seances.filter((s) => s.date.startsWith(mois));
+  const montrees = S.toutesSeances ? seances : seances.slice(0, 5);
+  let html = `<p class="gris petit">🔒 Visible seulement par ${proprios(c.id).length > 1 ? 'les proprios' : 'la proprio'} de ${h(c.nom)}.</p>
+  <section class="carte"><div class="titre-ligne"><h2>Séances</h2><button class="lien" data-action="seance" data-cheval-id="${c.id}">+ Noter une séance</button></div>
+    <p class="gris petit">Ce mois-ci : ${duMois.length} séance${duMois.length > 1 ? 's' : ''}</p>
+    ${montrees.map((s) => `<div class="journal"><span class="date">${Dates.court(s.date)}</span>
+      <span><strong>${h(s.type || 'Séance')}</strong>${s.remarque ? `<br><span class="gris">${h(s.remarque).replace(/\n/g, '<br>')}</span>` : ''}</span>
+      <button class="lien-x" data-action="seance" data-cheval-id="${c.id}" data-id="${s.id}" title="Modifier">✏️</button></div>`).join('') || '<p class="vide">Aucune séance notée.</p>'}
+    ${seances.length > 5 ? `<button class="lien" data-action="toutes-seances">${S.toutesSeances ? 'Voir moins' : `Voir les ${seances.length} séances`}</button>` : ''}
+  </section>`;
+  const cats = categoriesTravail(c);
+  const bilan = (objs) => {
+    const et = objs.map((o) => [(etapeActuelle(c.id, o.id) || {}).etape || 0, (ETAPES_TRAVAIL[modeObjectif(o)] || ETAPES_TRAVAIL.pied).max]);
+    const m = et.filter(([e, max]) => e >= max).length, enc = et.filter(([e, max]) => e > 0 && e < max).length;
+    return objs.length ? `${m} acquis${enc ? `, ${enc} en cours` : ''} sur ${objs.length}` : 'vide';
+  };
+  const ouvert = (k) => (prairiesOuvertes().includes(k) ? 'open' : '');
+  const ligne = (o, sansJeu) => {
+    const def = ETAPES_TRAVAIL[modeObjectif(o)] || ETAPES_TRAVAIL.pied;
+    const cur = etapeActuelle(c.id, o.id), e = cur ? cur.etape : 0;
+    const bouton = ([n, lib, coul]) => `<button class="etape-t ${coul} ${e >= n ? 'on' : ''}" data-action="etape" data-cheval-id="${c.id}" data-id="${o.id}" data-n="${n}">${lib}</button>`;
+    return `<div class="objectif">
+      <button class="obj-nom" data-action="objectif" data-cheval-id="${c.id}" data-id="${o.id}">${o.jeu && !sansJeu ? `<span class="jeu">${h(o.jeu)}</span> ` : ''}${codeVocal(c, o) ? `<span class="code-vocal">« ${h(codeVocal(c, o))} »</span> ` : ''}${h(o.nom)}${o.cheval_id ? ' <span class="etiquette perso">perso</span>' : ''}
+        <span class="gris petit">${def.noms[e]}${cur && e > 0 ? ` · le ${Dates.court(cur.date)}` : ''}</span></button>
+      <div class="obj-etapes" style="grid-template-columns:${def.grille.map(([, bs]) => bs.length + 'fr').join(' ')}">${def.grille.map(([g, bs]) => `<div class="grp"><span>${g || (def.grille.length > 1 ? '&nbsp;' : '')}</span><div>${bs.map(bouton).join('')}</div></div>`).join('')}</div>
+    </div>`;
+  };
+  html += cats.map((cat) => {
+    const objs = objectifsTravail(c, cat.id);
+    // sous-menus Level 1 à 4 (+ « Sans level ») ; sans aucun level : sous-menus par groupe (badge) s'il y en a plusieurs, sinon liste directe
+    const niveaux = [1, 2, 3, 4, null].map((n) => ({ n, l: objs.filter((o) => (Number(o.niveau) || null) === n) })).filter((x) => x.l.length);
+    const groupes = [...new Set(objs.map((o) => o.jeu || ''))];
+    const contenu = !objs.length ? '<p class="vide">Aucun exercice dans cette catégorie.</p>'
+      : niveaux.length === 1 && niveaux[0].n === null && groupes.length > 1 ? groupes.map((g, i) => { const l = objs.filter((o) => (o.jeu || '') === g), k = `tgrp-${cat.id}-${i}`; return `<details class="pliable sous" data-pli="${k}" ${ouvert(k)}>
+          <summary><h3>${h(g || 'Autres')}</h3><span class="gris petit">${bilan(l)}</span></summary>${l.map((o) => ligne(o, true)).join('')}</details>`; }).join('')
+      : niveaux.length === 1 && niveaux[0].n === null ? niveaux[0].l.map((o) => ligne(o)).join('')
+        : niveaux.map(({ n, l }) => { const k = `tniv-${cat.id}-${n || 0}`; return `<details class="pliable sous" data-pli="${k}" ${ouvert(k)}>
+          <summary><h3>${n ? 'Level ' + n : 'Sans level'}</h3><span class="gris petit">${bilan(l)}</span></summary>${l.map((o) => ligne(o)).join('')}</details>`; }).join('');
+    return `<details class="carte pliable" data-pli="tcat-${cat.id}" ${ouvert('tcat-' + cat.id)}>
+      <summary><h2>${h(cat.nom)}</h2><span class="gris petit">${cat.cheval_id ? 'perso · ' : ''}${bilan(objs)}</span></summary>
+      ${contenu}
+      <div class="titre-ligne"><button class="lien" data-action="objectif" data-cheval-id="${c.id}" data-cat="${cat.id}">+ Ajouter un exercice</button>
+        ${peutModifTravail(cat) ? `<button class="lien" data-action="categorie" data-cheval-id="${c.id}" data-id="${cat.id}">✏️ Catégorie</button>` : ''}</div>
+    </details>`;
+  }).join('') || '<section class="carte"><p class="vide">Aucune catégorie pour l\'instant.</p></section>';
+  html += `<button class="btn secondaire" data-action="categorie" data-cheval-id="${c.id}">+ Nouvelle catégorie</button>
+    <p class="gris petit">Touche une étape pour la cocher, retouche-la pour revenir en arrière. Touche le nom d'un exercice pour voir son historique.</p>`;
+  return html;
 }
 
 // ------------------------------------------------------------------ PRAIRIES
@@ -542,7 +650,7 @@ function vuePrairies() {
     <summary><h2>🔋 Électrificateurs</h2><span class="gris petit">${nbElec ? `${nbElec} noté${nbElec > 1 ? 's' : ''}` : 'aucun noté'}${nbElecAF ? ` · <strong class="en-retard">${nbElecAF} à changer</strong>` : ''}</span></summary>
     ${peutGerer() ? '<p><button class="lien" data-action="electrif">+ Ajouter un électrificateur</button></p>' : ''}
     ${electrificateurs().map((x) => ligneElec(x, true)).join('') || '<p class="vide">Aucun électrificateur noté.</p>'}
-    <p class="gris petit">Coche « Changé ? » le jour où tu le changes : l'appli prévient sur l'accueil quand le prochain approche.</p></details>`;
+    <p class="gris petit">Coche « Changé ? » le jour où tu le changes : l'appli prévient sur l'accueil quand le prochain approche.</p></details>`;
   prairiesTriees().forEach((pr) => {
     const pa = parcelles.filter((p) => p.prairie_id === pr.id);
     const ch = chevauxActifs().filter((c) => c.prairie_id === pr.id);
@@ -566,7 +674,7 @@ function vuePrairies() {
 }
 
 // ------------------------------------------------------------------ CALENDRIER (absences des personnes + RDV des pros)
-// Métier du pro d'après le type de soin (« Véto » pour les vaccins et visites, « Pareur » pour le parage…)
+// Métier du pro d'après le type de soin (« Véto » pour les vaccins et visites, « Pareur » pour le parage…)
 function proDuType(typeId) {
   const n = nomT(typeId);
   if (/vaccin|visite|v[ée]t[ée]rinaire/i.test(n)) return 'Véto';
@@ -738,9 +846,9 @@ function carteAgenda() {
     <a class="btn" href="${h(webcal)}">📱 iPhone, iPad, Mac : s'abonner</a>
     <button class="btn secondaire" data-action="copier-agenda" data-adresse="${h(adr)}">📋 Copier l'adresse (Google, Outlook…)</button>
     <details class="details-foin"><summary>Comment faire avec Google Agenda ou Outlook ?</summary>
-      <p class="petit"><strong>Google Agenda</strong> : sur un ordinateur, calendar.google.com → à gauche, « Autres agendas » → <strong>+</strong> → « À partir de l'URL » → coller l'adresse. Il apparaît ensuite aussi sur le téléphone. Google met parfois plusieurs heures à se mettre à jour.</p>
-      <p class="petit"><strong>Outlook</strong> : « Ajouter un calendrier » → « S'abonner à partir du web » → coller l'adresse.</p>
-      ${!estGerante() ? `<p class="petit">Pour suivre <strong>tous</strong> les chevaux de l'écurie : <button class="lien" data-action="copier-agenda" data-adresse="${h(adresseAgenda(true))}">copier l'adresse « tous les chevaux »</button></p>` : ''}
+      <p class="petit"><strong>Google Agenda</strong> : sur un ordinateur, calendar.google.com → à gauche, « Autres agendas » → <strong>+</strong> → « À partir de l'URL » → coller l'adresse. Il apparaît ensuite aussi sur le téléphone. Google met parfois plusieurs heures à se mettre à jour.</p>
+      <p class="petit"><strong>Outlook</strong> : « Ajouter un calendrier » → « S'abonner à partir du web » → coller l'adresse.</p>
+      ${!estGerante() ? `<p class="petit">Pour suivre <strong>tous</strong> les chevaux de l'écurie : <button class="lien" data-action="copier-agenda" data-adresse="${h(adresseAgenda(true))}">copier l'adresse « tous les chevaux »</button></p>` : ''}
       <p class="gris petit">Cette adresse est personnelle : ne la diffuse pas en dehors de l'écurie.</p>
     </details></section>`;
 }
@@ -902,7 +1010,7 @@ function formJournal(prairieId, id, texteDefaut) {
   }, id ? { supprimer: () => effacer('pr_prairies_journal', id, `a supprimé une note du journal de ${pr.nom}`), confirmation: 'Supprimer cette note ?' } : {});
 }
 
-// Cure : un ou plusieurs chevaux (une ligne par cheval). pre = valeurs proposées (bouton « Planifier » d'une cure répétée)
+// Cure : un ou plusieurs chevaux (une ligne par cheval). pre = valeurs proposées (bouton « Planifier » d'une cure répétée)
 function formCure(id, pre = {}) {
   const cu = id ? cures().find((x) => x.id === id)
     : { produit: pre.produit || '', debut: pre.debut || Dates.aujourdhui(), fin: pre.fin || '', tous_les_mois: pre.tous_les_mois || '', remarque: pre.remarque || '' };
@@ -962,6 +1070,99 @@ function formElectrif(id) {
     await ecrire('pr_electrificateurs', ligne, id ? `a modifié l'électrificateur ${nom}` : `a ajouté l'électrificateur ${nom}`);
   }, id ? { supprimer: () => effacer('pr_electrificateurs', id, `a supprimé l'électrificateur ${x.nom}`), confirmation: `Supprimer ${x.nom} ?` } : {});
 }
+// ---- travail : séance, objectif (+ historique de ses étapes), catégorie. Rien dans le fil d'infos (privé).
+function formSeance(chevalId, id) {
+  const c = E().chevaux.find((x) => x.id === chevalId);
+  const s = id ? E().travail_seances.find((x) => x.id === id) : { date: Dates.aujourdhui() };
+  // plusieurs types possibles, enregistrés « Liberté, Freestyle » ; un type hors liste va dans « Autre »
+  const choisis = String(s.type || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const autres = choisis.filter((x) => !TYPES_SEANCE.includes(x)).join(', ');
+  ouvrirModal(id ? `Séance de ${c.nom}` : `Nouvelle séance pour ${c.nom}`, `
+    ${champDate('date', 'Date', s.date, true)}
+    <div class="groupe-coches"><strong>Ce qu'on a fait <span class="gris">(plusieurs choix possibles)</span></strong>
+      ${TYPES_SEANCE.map((t) => `<label class="coche"><input type="checkbox" name="types" value="${h(t)}" ${choisis.includes(t) ? 'checked' : ''}> ${h(t)}</label>`).join('')}</div>
+    ${champTexte('autre', 'Autre', autres, 'Facultatif')}
+    ${champZone('remarque', 'Comment ça s\'est passé ?', s.remarque, 'Exercices travaillés, réactions, progrès…')}`,
+  async (fd) => {
+    const types = [...fd.getAll('types'), ...String(fd.get('autre') || '').split(',').map((x) => x.trim()).filter(Boolean)];
+    const ligne = { cheval_id: c.id, date: fd.get('date'), type: types.join(', '), remarque: (fd.get('remarque') || '').trim() };
+    if (id) ligne.id = id; else ligne.auteur_id = S.moi;
+    await ecrire('pr_travail_seances', ligne, '');
+  }, { pasDeFocus: true, ...(id ? { supprimer: () => effacer('pr_travail_seances', id, ''), confirmation: 'Supprimer cette séance ?' } : {}) });
+}
+// code vocal : celui que la proprio a choisi pour ce cheval, sinon le code par défaut de l'exercice
+const codePerso = (cid, oid) => (E().travail_codes || []).find((x) => x.cheval_id === cid && x.objectif_id === oid);
+const codeVocal = (c, o) => { const p = codePerso(c.id, o.id); return p ? p.code : o.code || ''; };
+const estCodeVocal = (catId) => /vocal/i.test(((E().travail_categories || []).find((x) => x.id === catId) || {}).nom || '');
+async function enregistrerCodeCheval(c, o, valeur) {
+  const v = String(valeur || '').trim(), p = codePerso(c.id, o.id);
+  if (!v || v === (o.code || '')) { if (p) await effacer('pr_travail_codes', p.id, ''); return; }
+  await ecrire('pr_travail_codes', p ? { id: p.id, code: v } : { cheval_id: c.id, objectif_id: o.id, code: v }, '');
+}
+function formObjectif(chevalId, id, catId) {
+  const c = E().chevaux.find((x) => x.id === chevalId);
+  const o = id ? E().travail_objectifs.find((x) => x.id === id) : { categorie_id: catId, cheval_id: c.id };
+  const def = ETAPES_TRAVAIL[modeObjectif(o)] || ETAPES_TRAVAIL.pied;
+  const modif = peutModifTravail(o);
+  const hist = id ? historiqueEtapes(c.id, id).slice().reverse() : [];
+  const histo = id ? `<h3>Historique de ${h(c.nom)}</h3>${hist.map((x) => `<div class="journal"><span class="date">${Dates.court(x.date)}</span><span>${def.noms[x.etape]}</span></div>`).join('') || '<p class="vide">Pas encore commencé.</p>'}` : '';
+  const sousTitre = [o.jeu, o.niveau ? 'Level ' + o.niveau : ''].filter(Boolean).map(h).join(' · ');
+  // code vocal : exercice perso → un seul code (o.code) ; exercice commun → code de CE cheval (+ code par défaut pour l'admin)
+  const avecCode = estCodeVocal(o.categorie_id) || !!o.code || (id && !!codePerso(c.id, id));
+  const perso = !!o.cheval_id;
+  const champCodeCheval = avecCode && id && !perso ? `<label>Code vocal pour ${h(c.nom)} <span class="gris">(vide = ${o.code ? `« ${h(o.code)} »` : 'pas de code'})</span>
+    <input name="code_cheval" value="${h((codePerso(c.id, id) || {}).code || '')}" placeholder="${h(o.code || 'Ex. : Back')}" autocomplete="off"></label>` : '';
+  if (!modif) {
+    ouvrirModal(o.nom, `<p class="gris petit">${sousTitre ? sousTitre + ' · ' : ''}exercice commun à tous les chevaux.</p>${champCodeCheval}${histo}`,
+      champCodeCheval ? async (fd) => { await enregistrerCodeCheval(c, o, fd.get('code_cheval')); } : null, { pasDeFocus: true });
+    return;
+  }
+  const jeux = [...new Set(E().travail_objectifs.map((x) => x.jeu).filter(Boolean))].sort();
+  ouvrirModal(id ? o.nom : 'Nouvel exercice', `
+    ${champTexte('nom', estCodeVocal(o.categorie_id) ? 'Ce que ça veut dire' : 'Exercice ou objectif', o.nom, estCodeVocal(o.categorie_id) ? 'Ex. : recule' : 'Ex. : reculer à la voix')}
+    ${avecCode || !id ? `<label>${perso ? 'Code vocal' : 'Code vocal par défaut <span class="gris">(tous les chevaux)</span>'}<input name="code" value="${h(o.code || '')}" placeholder="Ex. : Back" autocomplete="off"></label>` : ''}
+    ${champCodeCheval}
+    <label>Catégorie<select name="categorie_id">${categoriesTravail(c).map((x) => `<option value="${x.id}" ${x.id === o.categorie_id ? 'selected' : ''}>${h(x.nom)}</option>`).join('')}</select></label>
+    <div class="deux-col"><label>Level<select name="niveau"><option value="">—</option>${[1, 2, 3, 4].map((n) => `<option value="${n}" ${Number(o.niveau) === n ? 'selected' : ''}>Level ${n}</option>`).join('')}</select></label>
+    <label>Jeu <span class="gris">(facultatif)</span><input name="jeu" list="liste-jeux" value="${h(o.jeu || '')}" autocomplete="off" placeholder="Amitié…"></label></div>
+    <datalist id="liste-jeux">${jeux.map((j) => `<option value="${h(j)}">`).join('')}</datalist>
+    <label>Étapes<select name="mode"><option value="">Comme la catégorie</option>${Object.entries(ETAPES_TRAVAIL).map(([k, d]) => `<option value="${k}" ${k === o.mode ? 'selected' : ''}>${d.lib}</option>`).join('')}</select></label>
+    ${!id && estAdmin() ? `<label class="coche"><input type="checkbox" name="commun"> Pour tous les chevaux <span class="gris">(sinon : seulement ${h(c.nom)})</span></label>` : ''}
+    ${histo}`,
+  async (fd) => {
+    const nom = (fd.get('nom') || '').trim();
+    if (!nom) { alert('Il faut un nom.'); return false; }
+    const ligne = { nom, categorie_id: fd.get('categorie_id'), niveau: Number(fd.get('niveau')) || null, jeu: (fd.get('jeu') || '').trim() || null, mode: fd.get('mode') || null };
+    if (fd.has('code')) ligne.code = (fd.get('code') || '').trim() || null;
+    if (id) ligne.id = id;
+    else {
+      ligne.cheval_id = fd.get('commun') === 'on' ? null : c.id;
+      ligne.ordre = Math.max(0, ...E().travail_objectifs.filter((x) => x.categorie_id === ligne.categorie_id).map((x) => x.ordre || 0)) + 1;
+    }
+    const res = await ecrire('pr_travail_objectifs', ligne, '');
+    if (fd.has('code_cheval')) await enregistrerCodeCheval(c, res, fd.get('code_cheval'));
+  }, id ? { supprimer: () => effacer('pr_travail_objectifs', id, ''), confirmation: o.cheval_id ? `Supprimer « ${o.nom} » et son historique ?` : `Supprimer « ${o.nom} » pour TOUS les chevaux, avec leur historique ?` } : {});
+}
+function formCategorie(chevalId, id) {
+  const c = E().chevaux.find((x) => x.id === chevalId);
+  const cat = id ? E().travail_categories.find((x) => x.id === id) : { mode: 'pied' };
+  ouvrirModal(id ? cat.nom : 'Nouvelle catégorie', `
+    ${champTexte('nom', 'Nom de la catégorie', cat.nom, 'Ex. : Tricks, Code vocal…')}
+    <label>Étapes par défaut <span class="gris">(modifiable exercice par exercice)</span><select name="mode">${Object.entries(ETAPES_TRAVAIL).map(([k, d]) => `<option value="${k}" ${k === cat.mode ? 'selected' : ''}>${d.lib}</option>`).join('')}</select></label>
+    ${!id && estAdmin() ? `<label class="coche"><input type="checkbox" name="commun"> Pour tous les chevaux <span class="gris">(sinon : seulement ${h(c.nom)})</span></label>` : ''}`,
+  async (fd) => {
+    const nom = (fd.get('nom') || '').trim();
+    if (!nom) { alert('Il faut un nom.'); return false; }
+    const ligne = { nom, mode: fd.get('mode') };
+    if (id) ligne.id = id;
+    else {
+      ligne.cheval_id = fd.get('commun') === 'on' ? null : c.id;
+      ligne.ordre = Math.max(0, ...E().travail_categories.map((x) => x.ordre || 0)) + 1;
+    }
+    await ecrire('pr_travail_categories', ligne, '');
+  }, id ? { supprimer: () => effacer('pr_travail_categories', id, ''), confirmation: cat.cheval_id ? `Supprimer « ${cat.nom} », ses exercices et leur historique ?` : `Supprimer « ${cat.nom} » pour TOUS les chevaux, avec ses exercices et leur historique ?` } : {});
+}
+
 async function electrifChange(x) {
   const auj = Dates.aujourdhui();
   await ecrire('pr_electrificateurs', { id: x.id, dernier: auj }, `a changé : ${x.nom}`);
@@ -988,8 +1189,8 @@ function formReparation(id, pos) {
       if (repare && !r.repare_le) { await reparer({ ...r, ...ligne }); ligne.repare_le = Dates.aujourdhui(); }
       if (!repare) ligne.repare_le = null;
     } else Object.assign(ligne, { x: r.x, y: r.y, auteur_id: S.moi });
-    await ecrire('pr_reparations', ligne, id ? `a modifié : à réparer « ${texte} »` : `a signalé un truc à réparer : ${texte}`);
-  }, id && peutSuppr ? { supprimer: () => effacer('pr_reparations', id, `a supprimé : à réparer « ${r.texte} »`), confirmation: 'Supprimer ce signalement ?' } : {});
+    await ecrire('pr_reparations', ligne, id ? `a modifié : à réparer « ${texte} »` : `a signalé un truc à réparer : ${texte}`);
+  }, id && peutSuppr ? { supprimer: () => effacer('pr_reparations', id, `a supprimé : à réparer « ${r.texte} »`), confirmation: 'Supprimer ce signalement ?' } : {});
 }
 async function reparer(r) {
   const auj = Dates.aujourdhui();
@@ -1055,10 +1256,10 @@ const remplissages = (prairieId) => (E().foin || []).filter((f) => f.prairie_id 
 // Consommation : périodes entre deux remplissages, et moyenne de la saison (du 1er août au 31 juillet).
 function consoFoin(prairieId) {
   const liste = remplissages(prairieId);
-  // les chevaux marqués « hors foin » (ex. : un shetland) ne comptent pas dans la division
+  // les chevaux marqués « hors foin » (ex. : un shetland) ne comptent pas dans la division
   const nb = chevauxActifs().filter((c) => c.prairie_id === prairieId && !c.hors_foin).length;
   const horsFoin = chevauxActifs().filter((c) => c.prairie_id === prairieId && c.hors_foin).map((c) => c.nom);
-  // « jours-chevaux » d'une période : chaque jour, on compte les chevaux qui étaient dans CETTE prairie
+  // « jours-chevaux » d'une période : chaque jour, on compte les chevaux qui étaient dans CETTE prairie
   // (arrivée à l'écurie et changements de prairie compris)
   const comptes = chevauxActifs().filter((c) => !c.hors_foin);
   const ici = (c, d) => prairieLe(c, d) === prairieId;
@@ -1289,6 +1490,7 @@ function formCheval(chevalId) {
     <label>HorseID<select name="horseid">${[['', 'Pas encore indiqué'], ['ok', 'En ordre'], ['non', 'Pas en ordre']].map(([v, lib]) => `<option value="${v}" ${(c.horseid || '') === v ? 'selected' : ''}>${lib}</option>`).join('')}</select></label>
     ${champDate('horseid_le', 'HorseID vérifié le', c.horseid_le)}
     ${peutGerer() ? `<label class="coche"><input type="checkbox" name="hors_foin" ${c.hors_foin ? 'checked' : ''}> Ne compte pas dans le calcul du foin <span class="gris">(ex. : shetland qui mange à peine au râtelier ; choix de la gérante)</span></label>` : ''}
+    ${chevalId && estAMoi(c) ? `<label class="coche"><input type="checkbox" name="travail" ${c.travail ? 'checked' : ''}> 🏇 Suivi du travail <span class="gris">(onglet visible seulement par les proprios)</span></label>` : ''}
     ${champZone('sante', 'Santé', c.sante, 'Allergies, traitements en cours, antécédents…')}
     ${champZone('ration', 'Ration et compléments', c.ration, 'Ex. : CMV 60 g/jour…')}
     ${champZone('contacts', 'Contacts', c.contacts, 'Véto, maréchal, dentiste, ostéo…')}
@@ -1299,6 +1501,7 @@ function formCheval(chevalId) {
     const ligne = { nom, prairie_id: fd.get('prairie_id') || null, arrivee: fd.get('arrivee') || null,
       horseid: fd.get('horseid') || null, horseid_le: fd.get('horseid_le') || null };
     if (peutGerer()) ligne.hors_foin = fd.get('hors_foin') === 'on'; // la proprio ne voit pas la case : on garde la valeur
+    if (chevalId && estAMoi(c)) ligne.travail = fd.get('travail') === 'on';
     ['race', 'robe', 'sexe', 'naissance', 'puce', 'passeport', 'sante', 'ration', 'contacts', 'remarques'].forEach((k) => { ligne[k] = fd.get(k); });
     if (chevalId) ligne.id = chevalId;
     const ancienne = chevalId ? prairie(c.prairie_id) : null;
@@ -1447,7 +1650,7 @@ function brancher() {
     if (d.open) l.push(d.dataset.pli);
     sessionStorage.setItem('prairies_plis', JSON.stringify(l));
   }));
-  // mode « signaler un truc à réparer » : le prochain toucher sur le plan place l'épingle (capture : avant les parcelles)
+  // mode « signaler un truc à réparer » : le prochain toucher sur le plan place l'épingle (capture : avant les parcelles)
   const plan = c.querySelector('svg.plan.placer');
   if (plan) plan.addEventListener('click', (ev) => {
     ev.stopPropagation();
@@ -1501,6 +1704,18 @@ function brancher() {
           formCure(null, { produit: g.produit, debut: g.date, fin: Dates.ajouter(g.date, duree), tous_les_mois: g.tous_les_mois, remarque: g.remarque, chevaux: g.chevaux.map((x) => x.id) });
           break;
         }
+        case 'onglet-cheval': sessionStorage.setItem('prairies_onglet_cheval', el.dataset.onglet); rendre(); window.scrollTo(0, 0); break;
+        case 'activer-travail':
+          await ecrire('pr_chevaux', { id, travail: true }, '');
+          sessionStorage.setItem('prairies_onglet_cheval', 'travail'); rendre(); break;
+        case 'seance': formSeance(el.dataset.chevalId, id); break;
+        case 'toutes-seances': S.toutesSeances = !S.toutesSeances; rendre(); break;
+        case 'objectif': formObjectif(el.dataset.chevalId, id, el.dataset.cat); break;
+        case 'categorie': formCategorie(el.dataset.chevalId, id); break;
+        case 'etape': {
+          const cv = E().chevaux.find((x) => x.id === el.dataset.chevalId);
+          await changerEtape(cv, id, Number(el.dataset.n)); rendre(); break;
+        }
         case 'electrif': formElectrif(id); break;
         case 'elec-change': {
           ev.preventDefault();
@@ -1529,7 +1744,7 @@ function brancher() {
           break;
         }
         case 'confirmer': {
-          ev.preventDefault(); // case « Fait ? » : un seul déclenchement, la vue est redessinée juste après
+          ev.preventDefault(); // case « Fait ? » : un seul déclenchement, la vue est redessinée juste après
           const r = E().rdv.find((x) => x.id === id);
           if (r) { await confirmerRdv(r); rendre(); }
           break;

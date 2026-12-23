@@ -215,3 +215,27 @@ details.pliable > summary h2 { margin: 0; }
 details.pliable > summary::after { content: '▾'; position: absolute; right: .1rem; top: .1rem; font-size: 1.1rem; color: var(--gris); transition: transform .2s; }
 details.pliable[open] > summary::after { transform: rotate(180deg); }
 details.pliable[open] > summary { margin-bottom: .6rem; }
+/* suivi du travail */
+.titre-travail { margin: .2rem 0 .6rem; }
+.objectif { border-top: 1px solid #ece9e1; padding: .55rem 0; }
+.obj-nom { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0 0 .35rem; font: inherit; font-weight: 600; color: var(--texte); cursor: pointer; }
+.obj-nom .gris { display: block; font-weight: 400; }
+.etiquette.perso { background: #ede9fe; color: #5b21b6; font-size: .7rem; padding: .05rem .4rem; }
+.obj-etapes { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; }
+.obj-etapes .grp > span { display: block; font-size: .8rem; font-weight: 600; color: var(--gris); margin-bottom: .15rem; }
+.obj-etapes .grp > div { display: flex; gap: .35rem; }
+.etape-t { flex: 1; border: 1.5px solid #d6d3cb; background: #fff; color: var(--gris); border-radius: 8px; min-height: 2.6rem; padding: .3rem 0; font-size: .76rem; font-weight: 600; cursor: pointer; }
+.etape-t.decouv.on { background: #fbbf24; border-color: var(--orange); color: #422006; }
+.obj-etapes.un { grid-template-columns: 1fr; }
+.etape-t.stress.on { background: #fca5a5; border-color: #dc2626; color: #450a0a; }
+.etape-t.repet.on { background: #bef264; border-color: #65a30d; color: #1a2e05; }
+.etape-t.mait.on { background: var(--vert); border-color: var(--vert); color: #fff; }
+.obj-nom .jeu { font-size: .72rem; font-weight: 600; color: #5b21b6; background: #ede9fe; border-radius: 6px; padding: .05rem .35rem; margin-right: .15rem; }
+details.pliable.sous { border-top: 1px solid #e3e0d8; padding: .5rem 0 .2rem; }
+details.pliable.sous > summary h3 { margin: 0; font-size: 1rem; }
+details.pliable.sous[open] > summary { margin-bottom: .2rem; }
+.groupe-coches .coche { display: inline-flex; margin-right: .8rem; }
+details.pliable.sous > .objectif { margin-left: .4rem; padding-left: .6rem; border-left: 3px solid var(--vert-clair); }
+details.pliable.sous[open] { padding-bottom: .6rem; }
+details.pliable.sous > summary::after { top: 0; font-size: 1rem; }
+.obj-nom .code-vocal { font-weight: 700; color: var(--bleu); margin-right: .15rem; }

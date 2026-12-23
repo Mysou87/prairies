@@ -570,7 +570,7 @@ function vueTravail(c) {
         const cur = etapeActuelle(c.id, o.id), e = cur ? cur.etape : 0;
         const inter = !sansJeu && o.jeu && o.jeu !== jeuPrec ? `<tr class="jeu"><td colspan="${nb + 1}"><span class="jeu">${h(o.jeu)}</span></td></tr>` : '';
         jeuPrec = o.jeu;
-        const cases = def.grille.map(([, bs]) => bs.map(([n]) => `<td class="case"><button class="coche ${e >= n ? 'on' : ''}" data-action="etape" data-cheval-id="${c.id}" data-id="${o.id}" data-n="${n}" title="${h(def.noms[n])}" aria-label="${h(def.noms[n])}" aria-pressed="${e >= n}"></button></td>`).join('')).join('');
+        const cases = def.grille.map(([, bs]) => bs.map(([n]) => `<td class="case"><button class="case-etape ${e >= n ? 'on' : ''}" data-action="etape" data-cheval-id="${c.id}" data-id="${o.id}" data-n="${n}" title="${h(def.noms[n])}" aria-label="${h(def.noms[n])}" aria-pressed="${e >= n}"></button></td>`).join('')).join('');
         return `${inter}<tr><td class="nom"><button class="obj-nom" data-action="objectif" data-cheval-id="${c.id}" data-id="${o.id}">${codeVocal(c, o) ? `<span class="code-vocal">« ${h(codeVocal(c, o))} »</span> ` : ''}${h(o.nom)}${o.cheval_id ? ' <span class="etiquette perso">perso</span>' : ''}${cur && e > 0 ? `<span class="date">${e >= def.max ? 'acquis ' : ''}le ${Dates.court(cur.date)}</span>` : ''}</button></td>${cases}</tr>`;
       }).join('');
       return `<table class="etapes">${tete}${lignes}</table>`;

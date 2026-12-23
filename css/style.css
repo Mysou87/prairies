@@ -250,6 +250,6 @@ table.etapes .obj-nom .date { display: block; font-size: .72rem; font-weight: 40
 table.etapes td.case { text-align: center; width: 2.4rem; min-width: 2.4rem; }
 table.etapes tr.jeu td { border-top: 0; padding: .6rem 0 .1rem; }
 table.etapes tr.jeu .jeu { font-size: .72rem; font-weight: 600; color: #5b21b6; background: #ede9fe; border-radius: 6px; padding: .05rem .35rem; }
-.coche { width: 1.6rem; height: 1.6rem; border: 2px solid #b9b5ab; border-radius: 6px; background: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 1rem; color: #fff; cursor: pointer; padding: 0; }
-.coche.on { background: var(--vert); border-color: var(--vert); }
-.coche.on::after { content: "✓"; font-weight: 700; }
+.case-etape { width: 1.6rem; height: 1.6rem; border: 2px solid #b9b5ab; border-radius: 6px; background: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 1rem; color: #fff; cursor: pointer; padding: 0; }
+.case-etape.on { background: var(--vert); border-color: var(--vert); }
+.case-etape.on::after { content: "✓"; font-weight: 700; }

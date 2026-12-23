@@ -239,3 +239,17 @@ details.pliable.sous > .objectif { margin-left: .4rem; padding-left: .6rem; bord
 details.pliable.sous[open] { padding-bottom: .6rem; }
 details.pliable.sous > summary::after { top: 0; font-size: 1rem; }
 .obj-nom .code-vocal { font-weight: 700; color: var(--bleu); margin-right: .15rem; }
+/* étapes en tableau : une ligne par exercice, une case par étape */
+table.etapes { width: 100%; border-collapse: collapse; margin-top: .3rem; font-size: .88rem; }
+table.etapes th { font-size: .68rem; font-weight: 600; color: var(--gris); line-height: 1.15; padding: .2rem .1rem; vertical-align: bottom; text-align: center; white-space: normal; word-break: keep-all; }
+table.etapes th.groupe { border-bottom: 1px solid #ddd; color: #555; padding-bottom: .1rem; }
+table.etapes td { border-top: 1px solid #eeebe4; padding: .4rem .1rem; vertical-align: middle; }
+table.etapes td.nom { width: 100%; padding-right: .3rem; }
+table.etapes .obj-nom { padding: 0; font-weight: 500; }
+table.etapes .obj-nom .date { display: block; font-size: .72rem; font-weight: 400; color: #888; }
+table.etapes td.case { text-align: center; width: 2.4rem; min-width: 2.4rem; }
+table.etapes tr.jeu td { border-top: 0; padding: .6rem 0 .1rem; }
+table.etapes tr.jeu .jeu { font-size: .72rem; font-weight: 600; color: #5b21b6; background: #ede9fe; border-radius: 6px; padding: .05rem .35rem; }
+.coche { width: 1.6rem; height: 1.6rem; border: 2px solid #b9b5ab; border-radius: 6px; background: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 1rem; color: #fff; cursor: pointer; padding: 0; }
+.coche.on { background: var(--vert); border-color: var(--vert); }
+.coche.on::after { content: "✓"; font-weight: 700; }

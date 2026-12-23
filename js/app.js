@@ -120,7 +120,7 @@ const prairieAuPoint = (x, y) => { const pa = E().parcelles.find((p) => dansPoly
 // grille = [[titre du groupe, [[n°, texte du bouton, couleur]]]] ; les groupes se partagent la ligne selon leur nombre de boutons.
 const ETAPES_TRAVAIL = {
   pied: { lib: 'Découverte → acquis', max: 3,
-    grille: [['', [[1, 'en découverte', 'decouv'], [2, 'apprentissage répété', 'repet'], [3, 'acquis', 'mait']]]],
+    grille: [['', [[1, 'découverte', 'decouv'], [2, 'répété', 'repet'], [3, 'acquis', 'mait']]]],
     noms: ['Pas commencé', 'En découverte', 'En apprentissage répété', 'Acquis'] },
   cheval: { lib: 'À cheval (avec rênes / sans rênes)', max: 4,
     grille: [['Avec rênes', [[1, 'découverte', 'decouv'], [2, 'maitrisé', 'mait']]], ['Sans rênes', [[3, 'découverte', 'decouv'], [4, 'maitrisé', 'mait']]]],
@@ -128,9 +128,9 @@ const ETAPES_TRAVAIL = {
   balade: { lib: 'Balade (de stressé à calme)', max: 3,
     grille: [['Fait, cheval…', [[1, 'stressé', 'stress'], [2, 'parfois calme', 'decouv'], [3, 'toujours calme', 'mait']]]],
     noms: ['Pas encore fait', 'Fait, cheval stressé', 'Fait, cheval parfois calme', 'Fait, cheval (presque) toujours calme'] },
-  vocal: { lib: 'Code vocal (avec geste → seul)', max: 2,
-    grille: [['', [[1, 'avec un code gestuel', 'decouv'], [2, 'fonctionne seul', 'mait']]]],
-    noms: ['Pas utilisé', 'En apprentissage, avec un code gestuel', 'Fonctionne seul'] },
+  vocal: { lib: 'Code vocal (codage → seul)', max: 3,
+    grille: [['', [[1, 'codage', 'decouv'], [2, 'avec geste', 'repet'], [3, 'seul', 'mait']]]],
+    noms: ['Pas utilisé', 'En codage', 'En apprentissage, avec un code gestuel', 'Fonctionne seul'] },
   duo_pied: { lib: 'Duo à pied (longes → liberté)', max: 4,
     grille: [['', [[1, '2 longes', 'decouv'], [2, '1 longe', 'repet'], [3, 'liberté', 'mait'], [4, 'liberté à distance', 'mait']]]],
     noms: ['Pas commencé', 'Avec 2 longes', 'Avec 1 longe', '2 chevaux en liberté', 'Liberté à distance'] },
@@ -138,7 +138,7 @@ const ETAPES_TRAVAIL = {
     grille: [['Avec rênes', [[1, 'longe', 'decouv'], [2, 'sans longe', 'repet']]], ['Sans rênes', [[3, 'longe', 'repet'], [4, 'sans longe', 'mait']]], ['Liberté', [[5, 'sans stick', 'mait']]]],
     noms: ['Pas commencé', 'Avec rênes et longe', 'Avec rênes, sans longe', 'Sans rênes, avec longe', 'Sans rênes ni longe', 'En liberté sans stick'] },
   tricks: { lib: 'Tricks (au sol puis à cheval)', max: 5,
-    grille: [['', [[1, 'en découverte', 'decouv']]], ['Au sol', [[2, 'répété', 'repet'], [3, 'acquis', 'mait']]], ['À cheval', [[4, 'répété', 'repet'], [5, 'acquis', 'mait']]]],
+    grille: [['', [[1, 'découverte', 'decouv']]], ['Au sol', [[2, 'répété', 'repet'], [3, 'acquis', 'mait']]], ['À cheval', [[4, 'répété', 'repet'], [5, 'acquis', 'mait']]]],
     noms: ['Pas commencé', 'En découverte', 'En apprentissage répété au sol', 'Acquis au sol', 'En apprentissage répété à cheval', 'Acquis à cheval'] },
 };
 const TYPES_SEANCE = ['Travail à pied', 'Liberté', 'Freestyle', 'Dressage', 'Balade', 'Undemanding time'];
@@ -553,15 +553,28 @@ function vueTravail(c) {
     return objs.length ? `${m} acquis${enc ? `, ${enc} en cours` : ''} sur ${objs.length}` : 'vide';
   };
   const ouvert = (k) => (prairiesOuvertes().includes(k) ? 'open' : '');
-  const ligne = (o, sansJeu) => {
-    const def = ETAPES_TRAVAIL[modeObjectif(o)] || ETAPES_TRAVAIL.pied;
-    const cur = etapeActuelle(c.id, o.id), e = cur ? cur.etape : 0;
-    const bouton = ([n, lib, coul]) => `<button class="etape-t ${coul} ${e >= n ? 'on' : ''}" data-action="etape" data-cheval-id="${c.id}" data-id="${o.id}" data-n="${n}">${lib}</button>`;
-    return `<div class="objectif">
-      <button class="obj-nom" data-action="objectif" data-cheval-id="${c.id}" data-id="${o.id}">${o.jeu && !sansJeu ? `<span class="jeu">${h(o.jeu)}</span> ` : ''}${codeVocal(c, o) ? `<span class="code-vocal">« ${h(codeVocal(c, o))} »</span> ` : ''}${h(o.nom)}${o.cheval_id ? ' <span class="etiquette perso">perso</span>' : ''}
-        <span class="gris petit">${def.noms[e]}${cur && e > 0 ? ` · le ${Dates.court(cur.date)}` : ''}</span></button>
-      <div class="obj-etapes" style="grid-template-columns:${def.grille.map(([, bs]) => bs.length + 'fr').join(' ')}">${def.grille.map(([g, bs]) => `<div class="grp"><span>${g || (def.grille.length > 1 ? '&nbsp;' : '')}</span><div>${bs.map(bouton).join('')}</div></div>`).join('')}</div>
-    </div>`;
+  // un tableau par série d'exercices ayant les mêmes étapes : une ligne par exercice, une case par étape (cumulatif)
+  const tableau = (objs, sansJeu) => {
+    const series = [];
+    objs.forEach((o) => { const m = modeObjectif(o); if (!series.length || series[series.length - 1].m !== m) series.push({ m, l: [] }); series[series.length - 1].l.push(o); });
+    return series.map(({ m, l }) => {
+      const def = ETAPES_TRAVAIL[m] || ETAPES_TRAVAIL.pied;
+      const nb = def.grille.reduce((s, [, bs]) => s + bs.length, 0);
+      const deuxEtages = def.grille.some(([g]) => g);
+      const tete = deuxEtages
+        ? `<tr><th class="nom" rowspan="2"></th>${def.grille.map(([g, bs]) => (g ? `<th class="groupe" colspan="${bs.length}">${h(g)}</th>` : bs.map(([, lib]) => `<th rowspan="2">${h(lib)}</th>`).join(''))).join('')}</tr>
+           <tr>${def.grille.filter(([g]) => g).map(([, bs]) => bs.map(([, lib]) => `<th>${h(lib)}</th>`).join('')).join('')}</tr>`
+        : `<tr><th class="nom"></th>${def.grille.map(([, bs]) => bs.map(([, lib]) => `<th>${h(lib)}</th>`).join('')).join('')}</tr>`;
+      let jeuPrec = null;
+      const lignes = l.map((o) => {
+        const cur = etapeActuelle(c.id, o.id), e = cur ? cur.etape : 0;
+        const inter = !sansJeu && o.jeu && o.jeu !== jeuPrec ? `<tr class="jeu"><td colspan="${nb + 1}"><span class="jeu">${h(o.jeu)}</span></td></tr>` : '';
+        jeuPrec = o.jeu;
+        const cases = def.grille.map(([, bs]) => bs.map(([n]) => `<td class="case"><button class="coche ${e >= n ? 'on' : ''}" data-action="etape" data-cheval-id="${c.id}" data-id="${o.id}" data-n="${n}" title="${h(def.noms[n])}" aria-label="${h(def.noms[n])}" aria-pressed="${e >= n}"></button></td>`).join('')).join('');
+        return `${inter}<tr><td class="nom"><button class="obj-nom" data-action="objectif" data-cheval-id="${c.id}" data-id="${o.id}">${codeVocal(c, o) ? `<span class="code-vocal">« ${h(codeVocal(c, o))} »</span> ` : ''}${h(o.nom)}${o.cheval_id ? ' <span class="etiquette perso">perso</span>' : ''}${cur && e > 0 ? `<span class="date">${e >= def.max ? 'acquis ' : ''}le ${Dates.court(cur.date)}</span>` : ''}</button></td>${cases}</tr>`;
+      }).join('');
+      return `<table class="etapes">${tete}${lignes}</table>`;
+    }).join('');
   };
   html += cats.map((cat) => {
     const objs = objectifsTravail(c, cat.id);
@@ -570,10 +583,10 @@ function vueTravail(c) {
     const groupes = [...new Set(objs.map((o) => o.jeu || ''))];
     const contenu = !objs.length ? '<p class="vide">Aucun exercice dans cette catégorie.</p>'
       : niveaux.length === 1 && niveaux[0].n === null && groupes.length > 1 ? groupes.map((g, i) => { const l = objs.filter((o) => (o.jeu || '') === g), k = `tgrp-${cat.id}-${i}`; return `<details class="pliable sous" data-pli="${k}" ${ouvert(k)}>
-          <summary><h3>${h(g || 'Autres')}</h3><span class="gris petit">${bilan(l)}</span></summary>${l.map((o) => ligne(o, true)).join('')}</details>`; }).join('')
-      : niveaux.length === 1 && niveaux[0].n === null ? niveaux[0].l.map((o) => ligne(o)).join('')
+          <summary><h3>${h(g || 'Autres')}</h3><span class="gris petit">${bilan(l)}</span></summary>${tableau(l, true)}</details>`; }).join('')
+      : niveaux.length === 1 && niveaux[0].n === null ? tableau(niveaux[0].l)
         : niveaux.map(({ n, l }) => { const k = `tniv-${cat.id}-${n || 0}`; return `<details class="pliable sous" data-pli="${k}" ${ouvert(k)}>
-          <summary><h3>${n ? 'Level ' + n : 'Sans level'}</h3><span class="gris petit">${bilan(l)}</span></summary>${l.map((o) => ligne(o)).join('')}</details>`; }).join('');
+          <summary><h3>${n ? 'Level ' + n : 'Sans level'}</h3><span class="gris petit">${bilan(l)}</span></summary>${tableau(l)}</details>`; }).join('');
     return `<details class="carte pliable" data-pli="tcat-${cat.id}" ${ouvert('tcat-' + cat.id)}>
       <summary><h2>${h(cat.nom)}</h2><span class="gris petit">${cat.cheval_id ? 'perso · ' : ''}${bilan(objs)}</span></summary>
       ${contenu}
@@ -582,7 +595,7 @@ function vueTravail(c) {
     </details>`;
   }).join('') || '<section class="carte"><p class="vide">Aucune catégorie pour l\'instant.</p></section>';
   html += `<button class="btn secondaire" data-action="categorie" data-cheval-id="${c.id}">+ Nouvelle catégorie</button>
-    <p class="gris petit">Touche une étape pour la cocher, retouche-la pour revenir en arrière. Touche le nom d'un exercice pour voir son historique.</p>`;
+    <p class="gris petit">Coche une étape (celles d'avant se cochent aussi) ; décoche-la pour revenir en arrière. Touche le nom d'un exercice pour voir son historique.</p>`;
   return html;
 }
 

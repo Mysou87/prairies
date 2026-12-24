@@ -20,7 +20,7 @@ spec = importlib.util.spec_from_file_location('gen', os.path.join(ICI, 'sql-trav
 gen = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gen)
 CATS = [c[0] for c in gen.CATEGORIES]
-MODES = {'pied': 'Découverte → acquis', 'cheval': 'Avec / sans rênes', 'balade': 'Balade', 'vocal': 'Code vocal',
+MODES = {'pied': 'Découverte → acquis', 'cheval': 'Avec / sans rênes', 'cheval_renes': 'Avec rênes seulement', 'balade': 'Balade', 'vocal': 'Code vocal',
          'duo_pied': 'Duo à pied', 'duo_cheval': 'Duo à cheval', 'tricks': 'Tricks', None: ''}
 VERS_MODE = {v: k for k, v in MODES.items()}
 VERS_MODE.update({'À pied': 'pied', 'À cheval': 'cheval', None: None})

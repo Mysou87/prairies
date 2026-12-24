@@ -125,6 +125,9 @@ const ETAPES_TRAVAIL = {
   cheval: { lib: 'À cheval (avec rênes / sans rênes)', max: 4,
     grille: [['Avec rênes', [[1, 'découverte', 'decouv'], [2, 'maitrisé', 'mait']]], ['Sans rênes', [[3, 'découverte', 'decouv'], [4, 'maitrisé', 'mait']]]],
     noms: ['Pas commencé', 'En découverte avec rênes', 'Maitrisé avec rênes', 'En découverte sans rênes', 'Maitrisé sans rênes'] },
+  cheval_renes: { lib: 'Avec rênes seulement (découverte → acquis)', max: 3,
+    grille: [['Avec rênes', [[1, 'découverte', 'decouv'], [2, 'répétition', 'repet'], [3, 'acquis', 'mait']]]],
+    noms: ['Pas commencé', 'En découverte avec rênes', 'En répétition avec rênes', 'Acquis avec rênes'] },
   balade: { lib: 'Balade (de stressé à calme)', max: 3,
     grille: [['Fait, cheval…', [[1, 'stressé', 'stress'], [2, 'parfois calme', 'decouv'], [3, 'toujours calme', 'mait']]]],
     noms: ['Pas encore fait', 'Fait, cheval stressé', 'Fait, cheval parfois calme', 'Fait, cheval (presque) toujours calme'] },
@@ -1317,7 +1320,9 @@ function carteFoin(pr) {
     ${recent ? `<div class="conso">
       <div><span class="gris petit">Prairie</span><strong>≈ ${kgJ(recent.parJour)}</strong><span class="gris petit">par jour</span></div>
       <div><span class="gris petit">Par cheval</span><strong>${recent.parCheval ? '≈ ' + kgJ(recent.parCheval) : '—'}</strong><span class="gris petit">par jour${nb ? `<br>(${recent.arrives.length ? (Math.round(recent.nbMoyen * 10) / 10).toLocaleString('fr-BE') + ' chevaux en moyenne' : nb + ' chevaux'})` : ''}</span></div>
-      <div><span class="gris petit">Sur 30 jours</span><strong>≈ ${kg(recent.parJour * 30)}</strong><span class="gris petit">pour la prairie</span></div>
+      <div><span class="gris petit">Sur 30 jours</span>${recent.parCheval && nb
+        ? `<strong>≈ ${kg(recent.parCheval * nb * 30)}</strong><span class="gris petit">pour ${nb} cheva${nb > 1 ? 'ux' : 'l'} (présent${nb > 1 ? 's' : ''} aujourd'hui)</span>`
+        : `<strong>≈ ${kg(recent.parJour * 30)}</strong><span class="gris petit">pour la prairie</span>`}</div>
     </div>
     <p class="gris petit">Moyenne de la saison, du ${Dates.court(recent.du)} au ${Dates.court(recent.au)} (${recent.jours} jours, ${kg(recent.total)}). Calcul approximatif : on suppose que le râtelier est vide à chaque remplissage, en comptant jour par jour les chevaux présents dans la prairie (arrivées, changements de prairie, stages et cliniques compris).${recent.arrives.length ? ` Présent${recent.arrives.length > 1 ? 's' : ''} seulement une partie de la période (arrivée, changement de prairie, stage ou clinique) : ${recent.arrives.map(h).join(', ')}.` : ''} Petits ballots comptés à ${POIDS_BALLOT} kg, sauf autre poids encodé.${horsFoin.length ? ` Pas compté${horsFoin.length > 1 ? 's' : ''} : ${horsFoin.map(h).join(', ')} (mange très peu au râtelier).` : ''}${recent.fond ? ` <strong>Sur cette période, le fond du râtelier a été donné ${recent.fond} fois à d'autres chevaux (non pesé) : la consommation réelle de la prairie est un peu plus basse.</strong>` : ''}</p>`
     : liste.length === 1 ? '<p class="gris petit">La consommation se calculera dès le prochain remplissage.</p>' : ''}

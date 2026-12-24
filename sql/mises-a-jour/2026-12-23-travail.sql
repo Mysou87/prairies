@@ -221,11 +221,11 @@ create table if not exists pr_reparations (
 
 -- suivi du travail (réservé aux proprios du cheval, activé cheval par cheval)
 alter table pr_chevaux add column if not exists travail boolean not null default false;
--- catégories d'objectifs ; mode = étapes par défaut (pied, cheval, balade, vocal, duo_pied, duo_cheval, tricks : voir ETAPES_TRAVAIL dans js/app.js) ; cheval_id vide = commune à tous
+-- catégories d'objectifs ; mode = étapes par défaut (pied, cheval, cheval_renes, balade, vocal, duo_pied, duo_cheval, tricks : voir ETAPES_TRAVAIL dans js/app.js) ; cheval_id vide = commune à tous
 create table if not exists pr_travail_categories (
   id        uuid primary key default gen_random_uuid(),
   nom       text not null,
-  mode      text not null default 'pied' check (mode in ('pied','cheval','balade','vocal','duo_pied','duo_cheval','tricks')),
+  mode      text not null default 'pied' check (mode in ('pied','cheval','cheval_renes','balade','vocal','duo_pied','duo_cheval','tricks')),
   ordre     int  not null default 0,
   cheval_id uuid references pr_chevaux(id) on delete cascade,
   cree_le   timestamptz not null default now()
@@ -245,9 +245,9 @@ alter table pr_travail_objectifs add column if not exists jeu text;
 alter table pr_travail_objectifs add column if not exists mode text;
 -- étapes « balade » (ajoutées le 23/12/2026) : on remplace les anciennes contraintes
 alter table pr_travail_categories drop constraint if exists pr_travail_categories_mode_check;
-alter table pr_travail_categories add constraint pr_travail_categories_mode_check check (mode in ('pied','cheval','balade','vocal','duo_pied','duo_cheval','tricks'));
+alter table pr_travail_categories add constraint pr_travail_categories_mode_check check (mode in ('pied','cheval','cheval_renes','balade','vocal','duo_pied','duo_cheval','tricks'));
 alter table pr_travail_objectifs drop constraint if exists pr_travail_objectifs_mode_check;
-alter table pr_travail_objectifs add constraint pr_travail_objectifs_mode_check check (mode in ('pied','cheval','balade','vocal','duo_pied','duo_cheval','tricks'));
+alter table pr_travail_objectifs add constraint pr_travail_objectifs_mode_check check (mode in ('pied','cheval','cheval_renes','balade','vocal','duo_pied','duo_cheval','tricks'));
 -- code vocal par défaut (ex. « Back » pour reculer) ; chaque proprio peut le remplacer pour son cheval (pr_travail_codes)
 alter table pr_travail_objectifs add column if not exists code text;
 create table if not exists pr_travail_codes (

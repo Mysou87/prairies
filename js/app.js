@@ -418,10 +418,12 @@ function carteEntretien() {
   const el = elecAFaire().filter(peutElec);
   const rep = reparationsOuvertes();
   if (!el.length && !rep.length) return '';
-  return `<section class="carte"><h2>🛠️ Entretien des prairies</h2>
+  const resume = [el.length ? `${el.length} électrificateur${el.length > 1 ? 's' : ''} à changer` : '', rep.length ? `${rep.length} à réparer` : ''].filter(Boolean).join(' · ');
+  return `<details class="carte pliable" data-pli="entretien" ${prairiesOuvertes().includes('entretien') ? 'open' : ''}>
+    <summary><h2>🛠️ Entretien des prairies</h2><span class="gris petit">${resume}</span></summary>
     ${el.length ? '<h3>Électrificateurs à changer</h3>' + el.map((x) => ligneElec(x, false)).join('') : ''}
     ${rep.length ? '<h3>À réparer</h3>' + rep.map(ligneReparation).join('') : ''}
-  </section>`;
+  </details>`;
 }
 
 // ------------------------------------------------------------------ CHEVAUX

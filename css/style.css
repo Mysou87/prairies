@@ -253,3 +253,16 @@ table.etapes tr.jeu .jeu { font-size: .72rem; font-weight: 600; color: #5b21b6; 
 .case-etape { width: 1.6rem; height: 1.6rem; border: 2px solid #b9b5ab; border-radius: 6px; background: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 1rem; color: #fff; cursor: pointer; padding: 0; }
 .case-etape.on { background: var(--vert); border-color: var(--vert); }
 .case-etape.on::after { content: "✓"; font-weight: 700; }
+/* cartes « objectifs du moment » */
+.carte.focus { border-left: 5px solid var(--vert); }
+.carte.focus h3 { margin: 0; font-size: 1.05rem; }
+table.etapes tr.acquis .obj-nom { color: var(--vert); }
+table.etapes .obj-nom .date .jeu { font-size: .68rem; font-weight: 600; color: #5b21b6; background: #ede9fe; border-radius: 6px; padding: .02rem .3rem; }
+#choix-cat { margin: -.2rem 0 .6rem; }
+.liste-choix { border: 1px solid #e3e0d8; border-radius: 10px; max-height: 45vh; overflow: auto; padding: .2rem .6rem; }
+.liste-choix h4 { margin: .6rem 0 .2rem; font-size: .82rem; color: #555; }
+.liste-choix label { display: flex; gap: .5rem; align-items: flex-start; padding: .35rem 0; border-top: 1px solid #f0ede6; font-size: .9rem; font-weight: 400; margin: 0; }
+.liste-choix label[hidden], .bloc-choix[hidden] { display: none; }
+.liste-choix label input { width: 1.2rem; height: 1.2rem; flex: none; margin: .05rem 0 0; accent-color: var(--vert); }
+.liste-choix .jeu { font-size: .68rem; font-weight: 600; color: #5b21b6; background: #ede9fe; border-radius: 6px; padding: .02rem .3rem; }
+.liste-choix .etape { display: block; font-size: .72rem; color: #888; }

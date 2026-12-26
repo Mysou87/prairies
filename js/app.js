@@ -544,6 +544,7 @@ function vueTravail(c) {
   const duMois = seances.filter((s) => s.date.startsWith(mois));
   const montrees = S.toutesSeances ? seances : seances.slice(0, 5);
   let html = `<p class="gris petit">🔒 Visible seulement par ${proprios(c.id).length > 1 ? 'les proprios' : 'la proprio'} de ${h(c.nom)}.</p>
+  <!--CARTES-->
   <section class="carte"><div class="titre-ligne"><h2>Séances</h2><button class="lien" data-action="seance" data-cheval-id="${c.id}">+ Noter une séance</button></div>
     <p class="gris petit">Ce mois-ci : ${duMois.length} séance${duMois.length > 1 ? 's' : ''}</p>
     ${montrees.map((s) => `<div class="journal"><span class="date">${Dates.court(s.date)}</span>
@@ -559,7 +560,8 @@ function vueTravail(c) {
   };
   const ouvert = (k) => (prairiesOuvertes().includes(k) ? 'open' : '');
   // un tableau par série d'exercices ayant les mêmes étapes : une ligne par exercice, une case par étape (cumulatif)
-  const tableau = (objs, sansJeu) => {
+  // origine : rappeler sous le nom d'où vient l'exercice (cartes d'objectifs)
+  const tableau = (objs, sansJeu, origine) => {
     const series = [];
     objs.forEach((o) => { const m = modeObjectif(o); if (!series.length || series[series.length - 1].m !== m) series.push({ m, l: [] }); series[series.length - 1].l.push(o); });
     return series.map(({ m, l }) => {
@@ -573,14 +575,22 @@ function vueTravail(c) {
       let jeuPrec = null;
       const lignes = l.map((o) => {
         const cur = etapeActuelle(c.id, o.id), e = cur ? cur.etape : 0;
-        const inter = !sansJeu && o.jeu && o.jeu !== jeuPrec ? `<tr class="jeu"><td colspan="${nb + 1}"><span class="jeu">${h(o.jeu)}</span></td></tr>` : '';
+        const inter = !sansJeu && !origine && o.jeu && o.jeu !== jeuPrec ? `<tr class="jeu"><td colspan="${nb + 1}"><span class="jeu">${h(o.jeu)}</span></td></tr>` : '';
         jeuPrec = o.jeu;
         const cases = def.grille.map(([, bs]) => bs.map(([n]) => `<td class="case"><button class="case-etape ${e >= n ? 'on' : ''}" data-action="etape" data-cheval-id="${c.id}" data-id="${o.id}" data-n="${n}" title="${h(def.noms[n])}" aria-label="${h(def.noms[n])}" aria-pressed="${e >= n}"></button></td>`).join('')).join('');
-        return `${inter}<tr><td class="nom"><button class="obj-nom" data-action="objectif" data-cheval-id="${c.id}" data-id="${o.id}">${codeVocal(c, o) ? `<span class="code-vocal">« ${h(codeVocal(c, o))} »</span> ` : ''}${h(o.nom)}${o.cheval_id ? ' <span class="etiquette perso">perso</span>' : ''}${cur && e > 0 ? `<span class="date">${e >= def.max ? 'acquis ' : ''}le ${Dates.court(cur.date)}</span>` : ''}</button></td>${cases}</tr>`;
+        const d = origine ? origineExo(o) : '';
+        return `${inter}<tr${e >= def.max ? ' class="acquis"' : ''}><td class="nom"><button class="obj-nom" data-action="objectif" data-cheval-id="${c.id}" data-id="${o.id}">${codeVocal(c, o) ? `<span class="code-vocal">« ${h(codeVocal(c, o))} »</span> ` : ''}${h(o.nom)}${o.cheval_id ? ' <span class="etiquette perso">perso</span>' : ''}${cur && e > 0 || d ? `<span class="date">${d ? `<span class="jeu">${h(d)}</span> ` : ''}${cur && e > 0 ? `${e >= def.max ? 'acquis ' : ''}le ${Dates.court(cur.date)}` : ''}</span>` : ''}</button></td>${cases}</tr>`;
       }).join('');
       return `<table class="etapes">${tete}${lignes}</table>`;
     }).join('');
   };
+  // cartes « objectifs du moment » (en haut de l'onglet)
+  const cartes = cartesTravail(c.id);
+  html = html.replace('<!--CARTES-->', () => `<div class="titre-ligne"><h2>🎯 Objectifs du moment</h2><button class="lien" data-action="carte-travail" data-cheval-id="${c.id}">+ Nouvelle carte</button></div>
+    ${cartes.map((k) => { const l = exosCarte(c, k); return `<section class="carte focus">
+      <div class="titre-ligne"><h3>${h(k.nom)}</h3><span><span class="gris petit">${bilan(l)}</span> <button class="lien-x" data-action="carte-travail" data-cheval-id="${c.id}" data-id="${k.id}" title="Modifier la carte">✏️</button></span></div>
+      ${l.length ? tableau(l, true, true) : '<p class="vide">Aucun exercice : touche ✏️ pour en choisir.</p>'}
+    </section>`; }).join('') || '<p class="gris petit">Choisis quelques exercices à travailler ces prochaines séances : ils s\'afficheront ici.</p>'}`);
   html += cats.map((cat) => {
     const objs = objectifsTravail(c, cat.id);
     // sous-menus Level 1 à 4 (+ « Sans level ») ; sans aucun level : sous-menus par groupe (badge) s'il y en a plusieurs, sinon liste directe
@@ -1089,6 +1099,77 @@ function formElectrif(id) {
   }, id ? { supprimer: () => effacer('pr_electrificateurs', id, `a supprimé l'électrificateur ${x.nom}`), confirmation: `Supprimer ${x.nom} ?` } : {});
 }
 // ---- travail : séance, objectif (+ historique de ses étapes), catégorie. Rien dans le fil d'infos (privé).
+// ------------------------------------------------------------------ cartes « objectifs du moment »
+const cartesTravail = (cid) => (E().travail_cartes || []).filter((k) => k.cheval_id === cid).sort((a, b) => (a.ordre || 0) - (b.ordre || 0) || String(a.cree_le).localeCompare(String(b.cree_le)));
+const idsCarte = (k) => (Array.isArray(k.exos) ? k.exos : []);
+// exercices d'une carte, regroupés par type d'étapes (pour garder un seul en-tête de tableau par groupe), sans ceux supprimés entre-temps
+function exosCarte(c, k) {
+  const objs = idsCarte(k).map((id) => E().travail_objectifs.find((o) => o.id === id)).filter((o) => o && (!o.cheval_id || o.cheval_id === c.id));
+  const modes = [...new Set(objs.map(modeObjectif))];
+  return modes.flatMap((m) => objs.filter((o) => modeObjectif(o) === m));
+}
+// « Liberté · L2 », « Balade · À pied · seul »
+function origineExo(o) {
+  const cat = (E().travail_categories || []).find((x) => x.id === o.categorie_id);
+  return [cat ? cat.nom : '', o.niveau ? 'L' + o.niveau : o.jeu || ''].filter(Boolean).join(' · ');
+}
+const estAcquis = (c, o) => ((etapeActuelle(c.id, o.id) || {}).etape || 0) >= (ETAPES_TRAVAIL[modeObjectif(o)] || ETAPES_TRAVAIL.pied).max;
+function formCarte(chevalId, id) {
+  const c = E().chevaux.find((x) => x.id === chevalId);
+  const k = id ? E().travail_cartes.find((x) => x.id === id) : { nom: '', exos: [] };
+  const choisis = idsCarte(k);
+  // tous les exercices pas encore acquis (+ ceux déjà dans la carte, pour pouvoir les retirer), par catégorie puis level
+  const blocs = categoriesTravail(c).map((cat) => {
+    const objs = objectifsTravail(c, cat.id).filter((o) => choisis.includes(o.id) || !estAcquis(c, o));
+    const niv = [...new Set(objs.map((o) => Number(o.niveau) || 0))];
+    return niv.map((n) => {
+      const l = objs.filter((o) => (Number(o.niveau) || 0) === n);
+      const titre = cat.nom + (n ? ' · Level ' + n : '');
+      return `<div class="bloc-choix" data-cat="${cat.id}"><h4>${h(titre)}</h4>${l.map((o) => {
+        const def = ETAPES_TRAVAIL[modeObjectif(o)] || ETAPES_TRAVAIL.pied;
+        const e = (etapeActuelle(c.id, o.id) || {}).etape || 0;
+        return `<label data-texte="${h((o.nom + ' ' + (o.jeu || '') + ' ' + (codeVocal(c, o) || '')).toLowerCase())}"><input type="checkbox" name="exos" value="${o.id}" ${choisis.includes(o.id) ? 'checked' : ''}>
+          <span>${codeVocal(c, o) ? `<span class="code-vocal">« ${h(codeVocal(c, o))} »</span> ` : ''}${h(o.nom)}<span class="etape">${o.jeu ? `<span class="jeu">${h(o.jeu)}</span> ` : ''}${h(def.noms[e])}</span></span></label>`;
+      }).join('')}</div>`;
+    }).join('');
+  }).join('');
+  ouvrirModal(id ? 'Carte d\'objectifs' : 'Nouvelle carte d\'objectifs', `
+    ${champTexte('nom', 'Nom de la carte', k.nom, 'Ex. : Liberté, Balade, Préparer le stage…')}
+    <label>Ajouter des exercices <span class="gris">(pas encore acquis)</span>
+      <input type="search" id="choix-cherche" placeholder="🔍 Chercher un exercice…" autocomplete="off"></label>
+    <select id="choix-cat"><option value="">Toutes les catégories</option>${categoriesTravail(c).map((x) => `<option value="${x.id}">${h(x.nom)}</option>`).join('')}</select>
+    <div class="liste-choix">${blocs || '<p class="vide">Aucun exercice à choisir.</p>'}</div>
+    <p class="gris petit" id="choix-nb"></p>`,
+  async (fd) => {
+    const nom = (fd.get('nom') || '').trim();
+    if (!nom) { alert('Donne un nom à la carte.'); return false; }
+    // on garde l'ordre d'avant pour les exercices déjà choisis ; les nouveaux s'ajoutent à la fin
+    const coches = fd.getAll('exos');
+    const exos = [...choisis.filter((x) => coches.includes(x)), ...coches.filter((x) => !choisis.includes(x))];
+    const ligne = { cheval_id: c.id, nom, exos };
+    if (id) ligne.id = id; else ligne.ordre = cartesTravail(c.id).length + 1;
+    await ecrire('pr_travail_cartes', ligne, '');
+  }, {
+    pasDeFocus: !!id,
+    ...(id ? { supprimer: () => effacer('pr_travail_cartes', id, ''), confirmation: `Supprimer la carte « ${k.nom} » ? (les étapes cochées restent dans les catégories)` } : {}),
+    apres: (corps) => {
+      const filtrer = () => {
+        const q = corps.querySelector('#choix-cherche').value.trim().toLowerCase();
+        const cat = corps.querySelector('#choix-cat').value;
+        corps.querySelectorAll('.bloc-choix').forEach((b) => {
+          let vus = 0;
+          b.querySelectorAll('label').forEach((l) => { const ok = (!cat || b.dataset.cat === cat) && (!q || l.dataset.texte.includes(q)); l.hidden = !ok; if (ok) vus++; });
+          b.hidden = !vus;
+        });
+      };
+      const compter = () => { const n = corps.querySelectorAll('input[name=exos]:checked').length; corps.querySelector('#choix-nb').textContent = `${n} exercice${n > 1 ? 's' : ''} choisi${n > 1 ? 's' : ''}`; };
+      corps.querySelector('#choix-cherche').addEventListener('input', filtrer);
+      corps.querySelector('#choix-cat').addEventListener('change', filtrer);
+      corps.querySelector('.liste-choix').addEventListener('change', compter);
+      compter();
+    },
+  });
+}
 function formSeance(chevalId, id) {
   const c = E().chevaux.find((x) => x.id === chevalId);
   const s = id ? E().travail_seances.find((x) => x.id === id) : { date: Dates.aujourdhui() };
@@ -1729,6 +1810,7 @@ function brancher() {
           await ecrire('pr_chevaux', { id, travail: true }, '');
           sessionStorage.setItem('prairies_onglet_cheval', 'travail'); rendre(); break;
         case 'seance': formSeance(el.dataset.chevalId, id); break;
+        case 'carte-travail': formCarte(el.dataset.chevalId, id); break;
         case 'toutes-seances': S.toutesSeances = !S.toutesSeances; rendre(); break;
         case 'objectif': formObjectif(el.dataset.chevalId, id, el.dataset.cat); break;
         case 'categorie': formCategorie(el.dataset.chevalId, id); break;

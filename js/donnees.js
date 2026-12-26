@@ -9,7 +9,7 @@ const Donnees = (() => {
     pr_paniers: 'paniers', pr_parcelles_etats: 'etats_parcelles', pr_prairies_journal: 'journal_prairies',
     pr_foin: 'foin', pr_sejours: 'sejours', pr_absences_chevaux: 'absences_chevaux', pr_notes_chevaux: 'notes_chevaux',
     pr_cures: 'cures', pr_electrificateurs: 'electrificateurs', pr_reparations: 'reparations',
-    pr_travail_categories: 'travail_categories', pr_travail_objectifs: 'travail_objectifs', pr_travail_etapes: 'travail_etapes', pr_travail_seances: 'travail_seances', pr_travail_codes: 'travail_codes',
+    pr_travail_categories: 'travail_categories', pr_travail_objectifs: 'travail_objectifs', pr_travail_etapes: 'travail_etapes', pr_travail_seances: 'travail_seances', pr_travail_codes: 'travail_codes', pr_travail_cartes: 'travail_cartes',
   };
   let etat = null;
 
@@ -50,12 +50,12 @@ const Donnees = (() => {
       if (DEMO) {
         const brut = localStorage.getItem(CLE_DEMO);
         etat = brut ? JSON.parse(brut) : donneesDemo();
-        ['pros', 'paniers', 'etats_parcelles', 'journal_prairies', 'foin', 'sejours', 'absences_chevaux', 'notes_chevaux', 'cures', 'electrificateurs', 'reparations', 'travail_categories', 'travail_objectifs', 'travail_etapes', 'travail_seances', 'travail_codes'].forEach((k) => { if (!etat[k]) etat[k] = []; });
+        ['pros', 'paniers', 'etats_parcelles', 'journal_prairies', 'foin', 'sejours', 'absences_chevaux', 'notes_chevaux', 'cures', 'electrificateurs', 'reparations', 'travail_categories', 'travail_objectifs', 'travail_etapes', 'travail_seances', 'travail_codes', 'travail_cartes'].forEach((k) => { if (!etat[k]) etat[k] = []; });
         sauverDemo();
       } else {
         etat = await rpc('pr_lire_tout', { p_code: code });
         // tables ajoutées après coup : liste vide si le script SQL n'a pas encore été lancé
-        ['travail_categories', 'travail_objectifs', 'travail_etapes', 'travail_seances', 'travail_codes'].forEach((k) => { if (!etat[k]) etat[k] = []; });
+        ['travail_categories', 'travail_objectifs', 'travail_etapes', 'travail_seances', 'travail_codes', 'travail_cartes'].forEach((k) => { if (!etat[k]) etat[k] = []; });
       }
       return etat;
     },
@@ -86,7 +86,7 @@ const Donnees = (() => {
       etat[cle] = etat[cle].filter((x) => x.id !== id);
       // cascades (comme en base)
       if (table === 'pr_parcelles') etat.etats_parcelles = etat.etats_parcelles.filter((x) => x.parcelle_id !== id);
-      if (table === 'pr_chevaux') ['liens', 'soins', 'rdv', 'paniers', 'sejours', 'absences_chevaux', 'notes_chevaux', 'cures', 'travail_etapes', 'travail_seances', 'travail_codes', 'travail_objectifs', 'travail_categories'].forEach((k) => { etat[k] = (etat[k] || []).filter((x) => x.cheval_id !== id); });
+      if (table === 'pr_chevaux') ['liens', 'soins', 'rdv', 'paniers', 'sejours', 'absences_chevaux', 'notes_chevaux', 'cures', 'travail_etapes', 'travail_seances', 'travail_codes', 'travail_cartes', 'travail_objectifs', 'travail_categories'].forEach((k) => { etat[k] = (etat[k] || []).filter((x) => x.cheval_id !== id); });
       if (table === 'pr_travail_categories') { const obj = etat.travail_objectifs.filter((x) => x.categorie_id === id).map((x) => x.id); etat.travail_objectifs = etat.travail_objectifs.filter((x) => x.categorie_id !== id); etat.travail_etapes = etat.travail_etapes.filter((x) => !obj.includes(x.objectif_id)); etat.travail_codes = etat.travail_codes.filter((x) => !obj.includes(x.objectif_id)); }
       if (table === 'pr_travail_objectifs') { etat.travail_etapes = etat.travail_etapes.filter((x) => x.objectif_id !== id); etat.travail_codes = etat.travail_codes.filter((x) => x.objectif_id !== id); }
       if (table === 'pr_personnes') {

@@ -1,7 +1,7 @@
 // Accès aux données : mode démo (localStorage) ou Supabase (fonctions protégées par le code commun).
 const Donnees = (() => {
   const DEMO = !CONFIG.SUPABASE_URL;
-  const CLE_DEMO = 'prairies_demo_v17';
+  const CLE_DEMO = 'prairies_demo_v18';
   const CLES = {
     pr_personnes: 'personnes', pr_prairies: 'prairies', pr_chevaux: 'chevaux', pr_chevaux_personnes: 'liens',
     pr_types_soin: 'types', pr_soins: 'soins', pr_rdv: 'rdv', pr_parcelles: 'parcelles',

@@ -671,7 +671,9 @@ function vuePrairies() {
     <p class="gris petit">Touche une parcelle pour voir son historique ou changer son état (proprios des chevaux de cette prairie et gérante). Sur téléphone, fais glisser le plan sur le côté.</p>
     ${S.placer ? `<p class="consigne-placer">👆 Touche l'endroit à réparer sur le plan. <button class="lien" data-action="annuler-placer">Annuler</button></p>`
       : '<button class="btn secondaire" data-action="placer-reparation">🔧 Signaler un truc à réparer</button>'}
-    ${rep.length ? '<h3>À réparer</h3>' + rep.map(ligneReparation).join('') : ''}</section>`;
+    ${rep.length ? `<details class="pliable sous" data-pli="reparer" ${prairiesOuvertes().includes('reparer') ? 'open' : ''}>
+      <summary><h3>🔧 À réparer</h3><span class="gris petit">${rep.length} signalement${rep.length > 1 ? 's' : ''}</span></summary>
+      ${rep.map(ligneReparation).join('')}</details>` : ''}</section>`;
   html += carteRepos(parcelles);
   const nbElec = electrificateurs().length, nbElecAF = elecAFaire().length;
   html += `<details class="carte pliable" data-pli="elec" ${prairiesOuvertes().includes('elec') ? 'open' : ''}>
@@ -1637,6 +1639,23 @@ function formCheval(chevalId) {
   });
 }
 
+// corriger une ligne de l'historique d'une parcelle (date, état ou note, motif) ; l'état actuel de la parcelle ne change pas
+function formLigneHistorique(p, hid) {
+  const x = E().etats_parcelles.find((y) => y.id === hid);
+  if (!x) return;
+  ouvrirModal(`Corriger : ${p.nom}`, `
+    ${champDate('date', 'Date', x.date, true)}
+    <label>Type<select name="etat"><option value="">📝 Note (sans changement d'état)</option>${Object.entries(ETATS).map(([k, v]) => `<option value="${k}" ${x.etat === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    ${champTexte('motif', 'Motif ou note', x.motif, 'Ex. : pâturage tournant 2 chevaux')}
+    <p class="gris petit">L'état actuel de la parcelle ne change pas ici : il se règle dans la fenêtre de la parcelle.</p>`,
+  async (fd) => {
+    const etat = fd.get('etat') || null, motif = (fd.get('motif') || '').trim();
+    if (!etat && !motif) { alert('Une note doit avoir un texte.'); return false; }
+    await ecrire('pr_parcelles_etats', { id: x.id, date: fd.get('date'), etat, motif }, `a corrigé l'historique de la parcelle ${p.nom}`);
+    rendre(); formParcelle(p.id);
+    return false; // on revient à la fenêtre de la parcelle
+  }, { pasDeFocus: true });
+}
 function formParcelle(id) {
   const p = E().parcelles.find((x) => x.id === id);
   const pr = prairie(p.prairie_id);
@@ -1646,7 +1665,7 @@ function formParcelle(id) {
     const qui = personne(x.auteur_id);
     const debut = x.etat ? `<i class="carre e-${x.etat}"></i> <strong>${Dates.court(x.date)}</strong> : ${ETATS[x.etat] || x.etat}${x.motif ? ` · ${h(x.motif)}` : ''}`
       : `📝 <strong>${Dates.court(x.date)}</strong> : ${h(x.motif)}`;
-    const effacable = peutModifierParcelle(p) ? `<button type="button" class="lien-x" data-suppr-hist="${x.id}" title="Effacer cette ligne" aria-label="Effacer cette ligne">🗑️</button>` : '';
+    const effacable = peutModifierParcelle(p) ? `<span class="hist-boutons"><button type="button" class="lien-x" data-modif-hist="${x.id}" title="Corriger cette ligne" aria-label="Corriger cette ligne">✏️</button><button type="button" class="lien-x" data-suppr-hist="${x.id}" title="Effacer cette ligne" aria-label="Effacer cette ligne">🗑️</button></span>` : '';
     return `<div class="hist"><span>${debut}${qui ? ` <span class="gris">(${h(qui.prenom)})</span>` : ''}</span>${effacable}</div>`;
   }).join('') : '<p class="vide">Pas encore d\'historique.</p>'}`;
   if (!peutModifierParcelle(p)) {
@@ -1669,13 +1688,15 @@ function formParcelle(id) {
     const ligne = { id: p.id, etat, depuis: fd.get('depuis') || (etat !== p.etat ? Dates.aujourdhui() : null), prevue: fd.get('prevue') || null, motif: fd.get('motif') };
     if (peutGerer()) { ligne.nom = fd.get('nom') || p.nom; ligne.prairie_id = fd.get('prairie_id'); }
     const change = etat !== p.etat;
-    const action = change ? `a passé la parcelle ${ligne.nom || p.nom} en « ${ETATS[etat]} »` : `a modifié la parcelle ${ligne.nom || p.nom}`;
+    // état encodé à une date ANTÉRIEURE à l'état actuel (on rattrape le passé) : il va dans l'historique, l'état actuel ne bouge pas
+    const passe = change && p.depuis && ligne.depuis && ligne.depuis < p.depuis;
+    const histo = { parcelle_id: p.id, etat, date: ligne.depuis || Dates.aujourdhui(), motif: ligne.motif, auteur_id: S.moi };
+    if (passe) { ligne.etat = p.etat; ligne.depuis = p.depuis; ligne.motif = p.motif; }
+    const action = change && !passe ? `a passé la parcelle ${ligne.nom || p.nom} en « ${ETATS[etat]} »` : `a modifié la parcelle ${ligne.nom || p.nom}`;
     // ne réécrire la parcelle que si quelque chose a changé (une simple note ne la touche pas)
     const modifie = Object.keys(ligne).some((k) => (ligne[k] || null) !== (p[k] || null));
     if (modifie) await ecrire('pr_parcelles', ligne, action);
-    if (change || (ligne.depuis && ligne.depuis !== p.depuis)) {
-      await ecrire('pr_parcelles_etats', { parcelle_id: p.id, etat, date: ligne.depuis || Dates.aujourdhui(), motif: ligne.motif, auteur_id: S.moi }, '');
-    }
+    if (change || (ligne.depuis && ligne.depuis !== p.depuis)) await ecrire('pr_parcelles_etats', histo, '');
     const note = (fd.get('note') || '').trim();
     if (note) {
       await ecrire('pr_parcelles_etats', { parcelle_id: p.id, etat: null, date: Dates.aujourdhui(), motif: note, auteur_id: S.moi },
@@ -1684,9 +1705,14 @@ function formParcelle(id) {
   }, {
     pasDeFocus: true,
     apres: (corps) => {
+      const dep = corps.querySelector('input[name=depuis]'), mot = corps.querySelector('input[name=motif]');
+      let dateTapee = false;
+      dep.addEventListener('input', () => { dateTapee = true; });
       corps.querySelectorAll('input[name=etat]').forEach((r) => r.addEventListener('change', () => {
-        corps.querySelector('input[name=depuis]').value = Dates.aujourdhui();
+        if (!dateTapee) dep.value = r.value === p.etat ? (p.depuis || '') : Dates.aujourdhui();
+        if (mot) mot.value = r.value === p.etat ? (p.motif || '') : '';
       }));
+      corps.querySelectorAll('[data-modif-hist]').forEach((b) => b.addEventListener('click', () => formLigneHistorique(p, b.dataset.modifHist)));
       // effacer une ligne de l'historique (erreur d'encodage) : l'état actuel de la parcelle ne change pas
       corps.querySelectorAll('[data-suppr-hist]').forEach((b) => b.addEventListener('click', async () => {
         const x = E().etats_parcelles.find((y) => y.id === b.dataset.supprHist);

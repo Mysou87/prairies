@@ -266,3 +266,4 @@ table.etapes .obj-nom .date .jeu { font-size: .68rem; font-weight: 600; color: #
 .liste-choix label input { width: 1.2rem; height: 1.2rem; flex: none; margin: .05rem 0 0; accent-color: var(--vert); }
 .liste-choix .jeu { font-size: .68rem; font-weight: 600; color: #5b21b6; background: #ede9fe; border-radius: 6px; padding: .02rem .3rem; }
 .liste-choix .etape { display: block; font-size: .72rem; color: #888; }
+.hist-boutons { display: flex; gap: .2rem; flex: none; }

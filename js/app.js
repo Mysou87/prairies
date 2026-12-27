@@ -632,15 +632,17 @@ function carteRepos(parcelles) {
     .sort((a, b) => a.depuis.localeCompare(b.depuis));
   const ouvertes = parcelles.filter((p) => p.etat === 'ouverte' && p.depuis && p.depuis <= auj)
     .sort((a, b) => a.depuis.localeCompare(b.depuis));
-  if (!fermees.length && !ouvertes.length) return `<section class="carte"><h2>Rotation des parcelles</h2>
+  const ouvre = prairiesOuvertes().includes('rotation') ? 'open' : '';
+  const resume = [fermees.length ? `${fermees.length} au repos` : '', ouvertes.length ? `${ouvertes.length} pâturée${ouvertes.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ');
+  if (!fermees.length && !ouvertes.length) return `<details class="carte pliable" data-pli="rotation" ${ouvre}><summary><h2>Rotation des parcelles</h2></summary>
     <p class="vide">Aucune parcelle n'a encore de date. Touche une parcelle sur le plan et indique « Depuis le » pour commencer le suivi.</p>
-  </section>`;
+  </details>`;
   const ligne = (p, quoi) => `<div class="journal"><span>${h(p.nom)} <span class="gris petit">${h((prairie(p.prairie_id) || {}).nom || '')}</span></span><span class="droite"><strong>${Dates.ecart(p.depuis, auj)} j</strong> <span class="gris petit">${quoi}</span></span></div>`;
-  return `<section class="carte"><h2>Rotation des parcelles</h2>
+  return `<details class="carte pliable" data-pli="rotation" ${ouvre}><summary><h2>Rotation des parcelles</h2><span class="gris petit">${resume}</span></summary>
     ${fermees.length ? `<h3>Au repos, les plus reposées d'abord</h3>${fermees.map((p) => ligne(p, 'de repos')).join('')}` : ''}
     ${ouvertes.length ? `<h3>Pâturées, depuis le plus longtemps d'abord</h3>${ouvertes.map((p) => ligne(p, 'de pâturage')).join('')}` : ''}
     <p class="gris petit">Compté à partir de la date du dernier changement d'état. Les parcelles sans date (fermées avant l'appli) n'apparaissent pas.</p>
-  </section>`;
+  </details>`;
 }
 // prairies dépliées dans l'onglet Prairies (gardé pendant la session)
 const prairiesOuvertes = () => { try { return JSON.parse(sessionStorage.getItem('prairies_plis') || '[]'); } catch (e) { return []; } };

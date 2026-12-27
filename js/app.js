@@ -1646,7 +1646,8 @@ function formParcelle(id) {
     const qui = personne(x.auteur_id);
     const debut = x.etat ? `<i class="carre e-${x.etat}"></i> <strong>${Dates.court(x.date)}</strong> : ${ETATS[x.etat] || x.etat}${x.motif ? ` · ${h(x.motif)}` : ''}`
       : `📝 <strong>${Dates.court(x.date)}</strong> : ${h(x.motif)}`;
-    return `<div class="hist">${debut}${qui ? ` <span class="gris">(${h(qui.prenom)})</span>` : ''}</div>`;
+    const effacable = peutModifierParcelle(p) ? `<button type="button" class="lien-x" data-suppr-hist="${x.id}" title="Effacer cette ligne" aria-label="Effacer cette ligne">🗑️</button>` : '';
+    return `<div class="hist"><span>${debut}${qui ? ` <span class="gris">(${h(qui.prenom)})</span>` : ''}</span>${effacable}</div>`;
   }).join('') : '<p class="vide">Pas encore d\'historique.</p>'}`;
   if (!peutModifierParcelle(p)) {
     ouvrirModal(p.nom, `<p>${pr ? h(pr.nom) : ''}</p><p><strong>${ETATS[p.etat]}</strong>${p.depuis ? ' depuis le ' + Dates.court(p.depuis) : ''}</p>
@@ -1682,9 +1683,20 @@ function formParcelle(id) {
     }
   }, {
     pasDeFocus: true,
-    apres: (corps) => corps.querySelectorAll('input[name=etat]').forEach((r) => r.addEventListener('change', () => {
-      corps.querySelector('input[name=depuis]').value = Dates.aujourdhui();
-    })),
+    apres: (corps) => {
+      corps.querySelectorAll('input[name=etat]').forEach((r) => r.addEventListener('change', () => {
+        corps.querySelector('input[name=depuis]').value = Dates.aujourdhui();
+      }));
+      // effacer une ligne de l'historique (erreur d'encodage) : l'état actuel de la parcelle ne change pas
+      corps.querySelectorAll('[data-suppr-hist]').forEach((b) => b.addEventListener('click', async () => {
+        const x = E().etats_parcelles.find((y) => y.id === b.dataset.supprHist);
+        if (!x) return;
+        const quoi = x.etat ? `« ${ETATS[x.etat] || x.etat} » du ${Dates.court(x.date)}` : `la note du ${Dates.court(x.date)}`;
+        if (!confirm(`Effacer ${quoi} de l'historique de ${p.nom} ?\n(L'état actuel de la parcelle ne change pas : il se règle en haut de cette fenêtre.)`)) return;
+        try { await effacer('pr_parcelles_etats', x.id, `a effacé une ligne de l'historique de la parcelle ${p.nom}`); } catch (e) { return; }
+        rendre(); formParcelle(p.id);
+      }));
+    },
   });
 }
 

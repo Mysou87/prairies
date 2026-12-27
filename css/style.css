@@ -267,3 +267,13 @@ table.etapes .obj-nom .date .jeu { font-size: .68rem; font-weight: 600; color: #
 .liste-choix .jeu { font-size: .68rem; font-weight: 600; color: #5b21b6; background: #ede9fe; border-radius: 6px; padding: .02rem .3rem; }
 .liste-choix .etape { display: block; font-size: .72rem; color: #888; }
 .hist-boutons { display: flex; gap: .2rem; flex: none; }
+/* plantations */
+.plant { border-top: 1px solid #eeebe4; padding: .5rem 0; display: flex; gap: .6rem; align-items: flex-start; font-size: .9rem; }
+.plant .date { font-weight: 700; min-width: 4.4rem; }
+.plant .quoi { flex: 1; }
+.badge-parcelle { display: inline-block; font-size: .7rem; font-weight: 600; color: var(--vert); background: #e8f0e3; border-radius: 6px; padding: .02rem .35rem; margin: .15rem .15rem 0 0; }
+.choix-parcelles { border: 1px solid #e3e0d8; border-radius: 10px; padding: .2rem .6rem .4rem; max-height: 40vh; overflow: auto; margin: .25rem 0 .8rem; }
+.choix-parcelles h4 { margin: .5rem 0 .2rem; font-size: .8rem; color: #555; }
+.choix-parcelles .coches { display: flex; flex-wrap: wrap; gap: .1rem .9rem; }
+.choix-parcelles label.coche { display: inline-flex; font-weight: 400; margin: .15rem 0; }
+.nowrap { white-space: nowrap; }

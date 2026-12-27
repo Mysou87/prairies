@@ -109,6 +109,18 @@ create table if not exists pr_parcelles (
   cree_le    timestamptz not null default now()
 );
 
+-- plantations / semis : une ligne peut couvrir plusieurs parcelles (parcelles = liste d'id)
+create table if not exists pr_plantations (
+  id        uuid primary key default gen_random_uuid(),
+  date      date not null,
+  semis     text not null,
+  quantite  numeric,
+  parcelles jsonb not null default '[]'::jsonb,
+  remarque  text,
+  auteur_id uuid,
+  cree_le   timestamptz not null default now()
+);
+
 -- historique de chaque parcelle : changements d'état ET notes (etat vide = simple note : sol, mauvaises herbes…)
 create table if not exists pr_parcelles_etats (
   id          uuid primary key default gen_random_uuid(),
@@ -330,7 +342,7 @@ create table if not exists pr_historique (
 -- Aucune policy : la clé anon ne lit ni n'écrit rien directement.
 do $$ declare t text; begin
   foreach t in array array['pr_config','pr_personnes','pr_prairies','pr_chevaux','pr_chevaux_personnes',
-    'pr_types_soin','pr_soins','pr_rdv','pr_parcelles','pr_parcelles_etats','pr_prairies_journal','pr_foin','pr_sejours','pr_absences_chevaux','pr_notes_chevaux','pr_cures','pr_electrificateurs','pr_reparations','pr_travail_categories','pr_travail_objectifs','pr_travail_etapes','pr_travail_seances','pr_travail_codes','pr_travail_cartes','pr_paniers',
+    'pr_types_soin','pr_soins','pr_rdv','pr_parcelles','pr_parcelles_etats','pr_plantations','pr_prairies_journal','pr_foin','pr_sejours','pr_absences_chevaux','pr_notes_chevaux','pr_cures','pr_electrificateurs','pr_reparations','pr_travail_categories','pr_travail_objectifs','pr_travail_etapes','pr_travail_seances','pr_travail_codes','pr_travail_cartes','pr_paniers',
     'pr_absences','pr_infos','pr_pros','pr_historique'] loop
     execute format('alter table %I enable row level security', t);
     execute format('revoke all on %I from anon, authenticated', t);
@@ -368,6 +380,7 @@ begin
     'parcelles', (select coalesce(jsonb_agg(to_jsonb(t) order by t.ordre), '[]') from pr_parcelles t),
     'absences',  (select coalesce(jsonb_agg(to_jsonb(t) order by t.debut), '[]') from pr_absences t),
     'etats_parcelles', (select coalesce(jsonb_agg(to_jsonb(t) order by t.date desc), '[]') from pr_parcelles_etats t),
+    'plantations', (select coalesce(jsonb_agg(to_jsonb(t) order by t.date desc), '[]') from pr_plantations t),
     'journal_prairies', (select coalesce(jsonb_agg(to_jsonb(t) order by t.date desc), '[]') from pr_prairies_journal t),
     'foin',      (select coalesce(jsonb_agg(to_jsonb(t) order by t.date desc), '[]') from pr_foin t),
     'sejours',   (select coalesce(jsonb_agg(to_jsonb(t)), '[]') from pr_sejours t),
@@ -396,7 +409,7 @@ create or replace function pr_table_permise(p_table text) returns void
 language plpgsql as $$
 begin
   if p_table not in ('pr_personnes','pr_prairies','pr_chevaux','pr_chevaux_personnes','pr_types_soin',
-                     'pr_soins','pr_rdv','pr_parcelles','pr_parcelles_etats','pr_prairies_journal','pr_foin','pr_sejours','pr_absences_chevaux','pr_notes_chevaux','pr_cures','pr_electrificateurs','pr_reparations','pr_travail_categories','pr_travail_objectifs','pr_travail_etapes','pr_travail_seances','pr_travail_codes','pr_travail_cartes','pr_paniers','pr_absences',
+                     'pr_soins','pr_rdv','pr_parcelles','pr_parcelles_etats','pr_plantations','pr_prairies_journal','pr_foin','pr_sejours','pr_absences_chevaux','pr_notes_chevaux','pr_cures','pr_electrificateurs','pr_reparations','pr_travail_categories','pr_travail_objectifs','pr_travail_etapes','pr_travail_seances','pr_travail_codes','pr_travail_cartes','pr_paniers','pr_absences',
                      'pr_infos','pr_pros') then
     raise exception 'Table non autorisée : %', p_table;
   end if;

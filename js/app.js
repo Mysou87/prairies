@@ -674,6 +674,12 @@ function vuePrairies() {
     ${rep.length ? `<details class="pliable sous" data-pli="reparer" ${prairiesOuvertes().includes('reparer') ? 'open' : ''}>
       <summary><h3>🔧 À réparer</h3><span class="gris petit">${rep.length} signalement${rep.length > 1 ? 's' : ''}</span></summary>
       ${rep.map(ligneReparation).join('')}</details>` : ''}</section>`;
+  const pls = plantations();
+  html += `<details class="carte pliable" data-pli="plantations" ${prairiesOuvertes().includes('plantations') ? 'open' : ''}>
+    <summary><h2>🌱 Plantations</h2><span class="gris petit">${pls.length ? `${pls.length} notée${pls.length > 1 ? 's' : ''}` : 'aucune notée'}</span></summary>
+    ${peutPlanter() ? '<p><button class="lien" data-action="plantation">+ Noter une plantation</button></p>' : ''}
+    ${pls.map((pl) => lignePlantation(pl)).join('') || '<p class="vide">Aucune plantation notée.</p>'}
+  </details>`;
   html += carteRepos(parcelles);
   const nbElec = electrificateurs().length, nbElecAF = elecAFaire().length;
   html += `<details class="carte pliable" data-pli="elec" ${prairiesOuvertes().includes('elec') ? 'open' : ''}>
@@ -1639,6 +1645,48 @@ function formCheval(chevalId) {
   });
 }
 
+// ------------------------------------------------------------------ plantations (semis)
+const plantations = () => (E().plantations || []).slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.cree_le).localeCompare(String(a.cree_le)));
+const parcellesPlantation = (pl) => (Array.isArray(pl.parcelles) ? pl.parcelles : []).map((id) => E().parcelles.find((x) => x.id === id)).filter(Boolean);
+const peutPlanter = () => estGerante() || !!(moi() && moi().peut_parcelles) || E().parcelles.some(peutModifierParcelle);
+const peutModifPlantation = (pl) => estGerante() || !!(moi() && moi().peut_parcelles) || parcellesPlantation(pl).some(peutModifierParcelle);
+// une plantation ; sauf = id de la parcelle d'où on regarde (on n'affiche alors que les « autres » parcelles)
+function lignePlantation(pl, sauf) {
+  const ps = parcellesPlantation(pl);
+  const autres = ps.filter((x) => x.id !== sauf);
+  const qte = Number(pl.quantite) ? ` <span class="nowrap">· ${String(Number(pl.quantite)).replace('.', ',')}&nbsp;kg</span>` : '';
+  const parc = sauf ? (autres.length ? `<br><span class="gris petit">aussi : ${autres.map((x) => h(x.nom)).join(', ')}</span>` : '')
+    : `<br>${ps.map((x) => `<span class="badge-parcelle">${h(x.nom)}</span>`).join('')}`;
+  return `<div class="plant"><span class="date">${Dates.court(pl.date)}</span><span class="quoi"><strong>${h(pl.semis)}</strong>${qte}${parc}${pl.remarque && !sauf ? `<br><span class="gris petit">${h(pl.remarque)}</span>` : ''}</span>
+    ${peutModifPlantation(pl) ? `<button type="button" class="lien-x" data-action="plantation" data-plantation="${pl.id}" title="Modifier">✏️</button>` : ''}</div>`;
+}
+// retour = id d'une parcelle : après l'enregistrement, on revient à sa fenêtre
+function formPlantation(id, retour) {
+  const pl = id ? E().plantations.find((x) => x.id === id) : { date: Dates.aujourdhui(), parcelles: retour ? [retour] : [] };
+  const choisies = Array.isArray(pl.parcelles) ? pl.parcelles : [];
+  const parPrairie = prairiesTriees().map((pr) => {
+    const ps = E().parcelles.filter((x) => x.prairie_id === pr.id).sort((a, b) => (a.ordre || 0) - (b.ordre || 0));
+    return ps.length ? `<h4>${h(pr.nom)}</h4><div class="coches">${ps.map((x) => `<label class="coche"><input type="checkbox" name="parcelles" value="${x.id}" ${choisies.includes(x.id) ? 'checked' : ''}> ${h(x.nom)}</label>`).join('')}</div>` : '';
+  }).join('');
+  const revenir = () => { if (retour) { rendre(); formParcelle(retour); return false; } return true; };
+  ouvrirModal(id ? 'Plantation' : 'Noter une plantation', `
+    <div class="deux-col">${champDate('date', 'Date', pl.date, true)}
+      <label>Quantité (kg) <span class="gris">facultatif</span><input type="number" name="quantite" min="0" step="0.1" inputmode="decimal" value="${pl.quantite ?? ''}"></label></div>
+    ${champTexte('semis', 'Ce qui a été semé', pl.semis, 'Ex. : mélange prairie chevaux, trèfle blanc…')}
+    <div class="label-bloc"><strong>Parcelles</strong><div class="choix-parcelles">${parPrairie}</div></div>
+    ${champZone('remarque', 'Remarque <span class="gris">(facultatif)</span>', pl.remarque, 'Météo, travail du sol, engrais…')}`,
+  async (fd) => {
+    const semis = (fd.get('semis') || '').trim();
+    const parcelles = fd.getAll('parcelles');
+    if (!semis) { alert('Indique ce qui a été semé.'); return false; }
+    if (!parcelles.length) { alert('Coche au moins une parcelle.'); return false; }
+    const ligne = { date: fd.get('date'), semis, quantite: fd.get('quantite') === '' ? null : Number(String(fd.get('quantite')).replace(',', '.')), parcelles, remarque: (fd.get('remarque') || '').trim() };
+    if (id) ligne.id = id; else ligne.auteur_id = S.moi;
+    const noms = parcelles.map((x) => (E().parcelles.find((y) => y.id === x) || {}).nom).filter(Boolean).join(', ');
+    await ecrire('pr_plantations', ligne, id ? `a modifié une plantation (${semis})` : `a noté une plantation : ${semis} (${noms})`);
+    return revenir();
+  }, { pasDeFocus: !!id, ...(id ? { supprimer: async () => { await effacer('pr_plantations', id, `a supprimé une plantation (${pl.semis})`); if (retour) setTimeout(() => formParcelle(retour), 0); }, confirmation: 'Supprimer cette plantation ?' } : {}) });
+}
 // corriger une ligne de l'historique d'une parcelle (date, état ou note, motif) ; l'état actuel de la parcelle ne change pas
 function formLigneHistorique(p, hid) {
   const x = E().etats_parcelles.find((y) => y.id === hid);
@@ -1668,10 +1716,17 @@ function formParcelle(id) {
     const effacable = peutModifierParcelle(p) ? `<span class="hist-boutons"><button type="button" class="lien-x" data-modif-hist="${x.id}" title="Corriger cette ligne" aria-label="Corriger cette ligne">✏️</button><button type="button" class="lien-x" data-suppr-hist="${x.id}" title="Effacer cette ligne" aria-label="Effacer cette ligne">🗑️</button></span>` : '';
     return `<div class="hist"><span>${debut}${qui ? ` <span class="gris">(${h(qui.prenom)})</span>` : ''}</span>${effacable}</div>`;
   }).join('') : '<p class="vide">Pas encore d\'historique.</p>'}`;
+  const pls = plantations().filter((pl) => (pl.parcelles || []).includes(p.id));
+  const blocPlantations = `<div class="titre-ligne"><h3>🌱 Plantations</h3>${peutModifierParcelle(p) ? '<button type="button" class="lien" data-noter-plantation>+ Noter</button>' : ''}</div>
+    ${pls.map((pl) => lignePlantation(pl, p.id)).join('') || '<p class="vide">Aucune plantation notée.</p>'}`;
+  const ecouterPlantations = (corps) => {
+    corps.querySelectorAll('[data-noter-plantation]').forEach((b) => b.addEventListener('click', () => formPlantation(null, p.id)));
+    corps.querySelectorAll('[data-plantation]').forEach((b) => b.addEventListener('click', () => formPlantation(b.dataset.plantation, p.id)));
+  };
   if (!peutModifierParcelle(p)) {
     ouvrirModal(p.nom, `<p>${pr ? h(pr.nom) : ''}</p><p><strong>${ETATS[p.etat]}</strong>${p.depuis ? ' depuis le ' + Dates.court(p.depuis) : ''}</p>
       ${p.prevue ? `<p>Changement prévu le ${Dates.court(p.prevue)}</p>` : ''}${p.motif ? `<p>${h(p.motif)}</p>` : ''}
-      <p class="gris petit">Seules la gérante et les proprios qui ont un cheval dans cette prairie peuvent changer son état.</p>${blocHistorique}`, null);
+      <p class="gris petit">Seules la gérante et les proprios qui ont un cheval dans cette prairie peuvent changer son état.</p>${blocHistorique}${blocPlantations}`, null, { apres: ecouterPlantations });
     return;
   }
   ouvrirModal(`${p.nom}`, `
@@ -1682,7 +1737,7 @@ function formParcelle(id) {
     ${champZone('note', 'Ajouter une note (sans changer l\'état)', '', 'Nature du sol, mauvaises herbes, herbe haute, trous…')}
     ${peutGerer() ? `<hr>${champTexte('nom', 'Nom de la parcelle', p.nom)}
       <label>Prairie<select name="prairie_id">${prairiesTriees().map((x) => `<option value="${x.id}" ${x.id === p.prairie_id ? 'selected' : ''}>${h(x.nom)}</option>`).join('')}</select></label>` : ''}
-    ${blocHistorique}`,
+    ${blocHistorique}${blocPlantations}`,
   async (fd) => {
     const etat = fd.get('etat');
     const ligne = { id: p.id, etat, depuis: fd.get('depuis') || (etat !== p.etat ? Dates.aujourdhui() : null), prevue: fd.get('prevue') || null, motif: fd.get('motif') };
@@ -1713,6 +1768,7 @@ function formParcelle(id) {
         if (mot) mot.value = r.value === p.etat ? (p.motif || '') : '';
       }));
       corps.querySelectorAll('[data-modif-hist]').forEach((b) => b.addEventListener('click', () => formLigneHistorique(p, b.dataset.modifHist)));
+      ecouterPlantations(corps);
       // effacer une ligne de l'historique (erreur d'encodage) : l'état actuel de la parcelle ne change pas
       corps.querySelectorAll('[data-suppr-hist]').forEach((b) => b.addEventListener('click', async () => {
         const x = E().etats_parcelles.find((y) => y.id === b.dataset.supprHist);
@@ -1849,6 +1905,7 @@ function brancher() {
           sessionStorage.setItem('prairies_onglet_cheval', 'travail'); rendre(); break;
         case 'seance': formSeance(el.dataset.chevalId, id); break;
         case 'carte-travail': formCarte(el.dataset.chevalId, id); break;
+        case 'plantation': formPlantation(el.dataset.plantation || null); break;
         case 'toutes-seances': S.toutesSeances = !S.toutesSeances; rendre(); break;
         case 'objectif': formObjectif(el.dataset.chevalId, id, el.dataset.cat); break;
         case 'categorie': formCategorie(el.dataset.chevalId, id); break;

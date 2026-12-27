@@ -6,7 +6,7 @@ const Donnees = (() => {
     pr_personnes: 'personnes', pr_prairies: 'prairies', pr_chevaux: 'chevaux', pr_chevaux_personnes: 'liens',
     pr_types_soin: 'types', pr_soins: 'soins', pr_rdv: 'rdv', pr_parcelles: 'parcelles',
     pr_absences: 'absences', pr_infos: 'infos', pr_pros: 'pros',
-    pr_paniers: 'paniers', pr_parcelles_etats: 'etats_parcelles', pr_prairies_journal: 'journal_prairies',
+    pr_paniers: 'paniers', pr_parcelles_etats: 'etats_parcelles', pr_plantations: 'plantations', pr_prairies_journal: 'journal_prairies',
     pr_foin: 'foin', pr_sejours: 'sejours', pr_absences_chevaux: 'absences_chevaux', pr_notes_chevaux: 'notes_chevaux',
     pr_cures: 'cures', pr_electrificateurs: 'electrificateurs', pr_reparations: 'reparations',
     pr_travail_categories: 'travail_categories', pr_travail_objectifs: 'travail_objectifs', pr_travail_etapes: 'travail_etapes', pr_travail_seances: 'travail_seances', pr_travail_codes: 'travail_codes', pr_travail_cartes: 'travail_cartes',
@@ -50,12 +50,12 @@ const Donnees = (() => {
       if (DEMO) {
         const brut = localStorage.getItem(CLE_DEMO);
         etat = brut ? JSON.parse(brut) : donneesDemo();
-        ['pros', 'paniers', 'etats_parcelles', 'journal_prairies', 'foin', 'sejours', 'absences_chevaux', 'notes_chevaux', 'cures', 'electrificateurs', 'reparations', 'travail_categories', 'travail_objectifs', 'travail_etapes', 'travail_seances', 'travail_codes', 'travail_cartes'].forEach((k) => { if (!etat[k]) etat[k] = []; });
+        ['pros', 'paniers', 'etats_parcelles', 'plantations', 'journal_prairies', 'foin', 'sejours', 'absences_chevaux', 'notes_chevaux', 'cures', 'electrificateurs', 'reparations', 'travail_categories', 'travail_objectifs', 'travail_etapes', 'travail_seances', 'travail_codes', 'travail_cartes'].forEach((k) => { if (!etat[k]) etat[k] = []; });
         sauverDemo();
       } else {
         etat = await rpc('pr_lire_tout', { p_code: code });
         // tables ajoutées après coup : liste vide si le script SQL n'a pas encore été lancé
-        ['travail_categories', 'travail_objectifs', 'travail_etapes', 'travail_seances', 'travail_codes', 'travail_cartes'].forEach((k) => { if (!etat[k]) etat[k] = []; });
+        ['travail_categories', 'travail_objectifs', 'travail_etapes', 'travail_seances', 'travail_codes', 'travail_cartes', 'plantations'].forEach((k) => { if (!etat[k]) etat[k] = []; });
       }
       return etat;
     },
